@@ -1,0 +1,243 @@
+"""FastAPI application for the GeoWarn Data Processing microservice (port 8001)."""
+
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+
+from app import __version__
+from app.cleaning import CleanedDataset, run_cleaning_pipeline
+from app.config import Settings, get_settings
+from app.risk_analysis import (
+    build_rainfall_summary,
+    build_risk_points_geojson,
+    build_risk_summary,
+    enrich_properties_with_risk,
+    filter_enriched_properties,
+)
+from app.schemas import (
+    DataQualityAuditResponse,
+    HealthResponse,
+    RainfallEarlyWarningResponse,
+    RiskPointsGeoJsonResponse,
+    RiskSummaryResponse,
+)
+from app.spark_session import SparkSessionManager, is_java_available, is_pyspark_installed
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class PipelineState:
+    """Cached pipeline outputs computed once at startup (or lazily on first request)."""
+
+    dataset: CleanedDataset | None = None
+    enriched_properties: list[dict[str, Any]] | None = None
+    risk_summary: RiskSummaryResponse | None = None
+    rainfall_summary: RainfallEarlyWarningResponse | None = None
+    load_error: str | None = None
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    """Application factory enabling clean test isolation and configuration injection."""
+    cfg = settings or get_settings()
+    spark_manager = SparkSessionManager(cfg)
+    state = PipelineState()
+
+    def _load_pipeline() -> None:
+        if state.dataset is not None:
+            return
+        try:
+            spark = spark_manager.get_session()
+            dataset = run_cleaning_pipeline(cfg.samples_dir, spark=spark)
+            enriched = enrich_properties_with_risk(dataset)
+            state.dataset = dataset
+            state.enriched_properties = enriched
+            state.risk_summary = build_risk_summary(dataset, enriched)
+            state.rainfall_summary = build_rainfall_summary(dataset)
+            state.load_error = None
+        except Exception as exc:
+            state.load_error = str(exc)
+            logger.exception("Failed to execute GeoWarn ETL pipeline: %s", exc)
+
+    def _require_loaded() -> PipelineState:
+        if state.dataset is None:
+            _load_pipeline()
+        if state.dataset is None or state.enriched_properties is None:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    f"Dataset not available at '{cfg.samples_dir}': "
+                    f"{state.load_error or 'unknown error'}"
+                ),
+            )
+        return state
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        _load_pipeline()
+        try:
+            yield
+        finally:
+            spark_manager.stop()
+
+    app = FastAPI(
+        title="GeoWarn Data Processing API",
+        description=(
+            "Microservicio Python + PySpark para limpieza de datos, auditoría de calidad, "
+            "análisis explicable de riesgo socioeconómico y alerta temprana por lluvias."
+        ),
+        version=__version__,
+        lifespan=lifespan,
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(cfg.cors_origins) or ["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.get("/health", response_model=HealthResponse, tags=["system"])
+    def health() -> HealthResponse:
+        if state.dataset is None and state.load_error is None:
+            _load_pipeline()
+
+        loaded = state.dataset is not None
+        active_engine = state.dataset.engine if state.dataset is not None else "python-fallback"
+        records = (
+            {
+                "inmuebles_cleaned": len(state.dataset.inmuebles),
+                "hogares": len(state.dataset.hogares),
+                "eventos_historicos": len(state.dataset.eventos_historicos),
+                "estaciones_lluvia": len(state.dataset.estaciones_lluvia),
+                "lluvia_horaria": len(state.dataset.lluvia_horaria),
+                "zonas_amenaza": len(state.dataset.zonas_amenaza),
+            }
+            if state.dataset is not None
+            else {}
+        )
+        return HealthResponse(
+            status="ok" if loaded else "degraded",
+            service=cfg.app_name,
+            version=__version__,
+            port=cfg.port,
+            engine=active_engine,
+            engine_requested=cfg.engine_mode,
+            engine_active=active_engine,
+            pyspark_installed=is_pyspark_installed(),
+            java_available=is_java_available(),
+            samples_dir=str(cfg.samples_dir),
+            dataset_dir=str(cfg.samples_dir),
+            dataset_available=loaded,
+            records_loaded=records,
+        )
+
+    @app.get(
+        "/api/v1/audit/data-quality",
+        response_model=DataQualityAuditResponse,
+        tags=["audit"],
+    )
+    def get_data_quality_audit() -> DataQualityAuditResponse:
+        loaded = _require_loaded()
+        assert loaded.dataset is not None
+        return loaded.dataset.quality_report
+
+    @app.get(
+        "/api/v1/audit/risk-summary",
+        response_model=RiskSummaryResponse,
+        tags=["audit"],
+    )
+    def get_risk_summary(
+        tipo_amenaza: str | None = Query(default=None),
+        nivel_riesgo: str | None = Query(default=None),
+        id_zona: str | None = Query(default=None),
+        barrio: str | None = Query(default=None),
+    ) -> RiskSummaryResponse:
+        loaded = _require_loaded()
+        assert loaded.dataset is not None and loaded.enriched_properties is not None
+        if not any((tipo_amenaza, nivel_riesgo, id_zona, barrio)):
+            assert loaded.risk_summary is not None
+            return loaded.risk_summary
+        filtered = filter_enriched_properties(
+            loaded.enriched_properties,
+            tipo_amenaza=tipo_amenaza,
+            nivel_riesgo=nivel_riesgo,
+            id_zona=id_zona,
+            barrio=barrio,
+        )
+        return build_risk_summary(loaded.dataset, filtered)
+
+    @app.get(
+        "/api/v1/geojson/risk-points",
+        response_model=RiskPointsGeoJsonResponse,
+        tags=["geojson"],
+    )
+    def get_risk_points_geojson(
+        tipo_amenaza: str | None = Query(
+            default=None,
+            description="Filtrar por tipo de amenaza: inundacion | deslizamiento | incendio_forestal",
+        ),
+        nivel_riesgo: str | None = Query(
+            default=None,
+            description="Filtrar por nivel de riesgo: critico | alto | medio | bajo",
+        ),
+        id_zona: str | None = Query(
+            default=None,
+            description="Filtrar por identificador de zona (ej. ZI-01, ZD-02, ZF-01)",
+        ),
+        barrio: str | None = Query(
+            default=None,
+            description="Filtrar por nombre normalizado de barrio (ej. Villa del Sol)",
+        ),
+        min_risk_score: float | None = Query(
+            default=None,
+            ge=0.0,
+            le=100.0,
+            description="Puntaje mínimo de riesgo (acepta escala 0-1 o 0-100)",
+        ),
+        solo_construcciones_2026: bool = Query(
+            default=False,
+            description="Si es true, retorna únicamente construcciones nuevas de 2026",
+        ),
+        limit: int | None = Query(
+            default=None,
+            ge=1,
+            le=5000,
+            description="Máximo de puntos a retornar (ordenados de mayor a menor riesgo)",
+        ),
+    ) -> RiskPointsGeoJsonResponse:
+        loaded = _require_loaded()
+        assert loaded.dataset is not None and loaded.enriched_properties is not None
+        return build_risk_points_geojson(
+            loaded.dataset,
+            loaded.enriched_properties,
+            tipo_amenaza=tipo_amenaza,
+            nivel_riesgo=nivel_riesgo,
+            id_zona=id_zona,
+            barrio=barrio,
+            min_risk_score=min_risk_score,
+            solo_construcciones_2026=solo_construcciones_2026,
+            limit=limit,
+        )
+
+    @app.get(
+        "/api/v1/early-warning/rainfall",
+        response_model=RainfallEarlyWarningResponse,
+        tags=["early-warning"],
+    )
+    def get_rainfall_early_warning() -> RainfallEarlyWarningResponse:
+        loaded = _require_loaded()
+        assert loaded.rainfall_summary is not None
+        return loaded.rainfall_summary
+
+    return app
+
+
+app = create_app()

@@ -1,0 +1,120 @@
+# GeoWarn
+
+> **Plataforma de prevención de desastres, auditoría de riesgo socioeconómico y alertas tempranas**  
+> *Disaster prevention, socioeconomic risk auditing, and early-warning platform*
+
+GeoWarn integra análisis geoespacial interactivo (estilo GeoJSON.io), procesamiento y limpieza de datos con PySpark, comunicación de riesgo asistida por IA local (**Tether QVAC / QVAC Psy**) y despacho multicanal de alertas (**Email, SMS y WhatsApp**), utilizando el dataset sintético del reto **"Territorio Previene"** (`sample_datos_reto_prevencion (1)/`).
+
+---
+
+## Arquitectura y Servicios / Services Overview
+
+| Servicio / Service | Ruta / Path | Tecnología / Stack | Puerto / Port | Health Check |
+| :--- | :--- | :--- | :---: | :--- |
+| **Frontend** | `frontend/` | Node.js + Vite + GeoJSON.io-style Map & Editor | `3000` | `GET /health` *(o UI en `/`)* |
+| **Data Processing** | `services/data-processing/` | Python + FastAPI + PySpark | `8001` | `GET http://localhost:8001/health` |
+| **AI (Tether QVAC)** | `services/ai-qvac/` | Tether QVAC + QVAC Psy (`stub` / `local`) | `8002` | `GET http://localhost:8002/health` |
+| **Notifications** | `services/notifications/` | Multi-channel (Email / SMS / WhatsApp, `DRY_RUN=true`) | `8003` | `GET http://localhost:8003/health` |
+
+Para el diseño detallado, diagramas y decisiones técnicas, consulta:
+- [docs/architecture.md](docs/architecture.md) — Arquitectura del sistema, modelo de datos y cálculo de riesgo multifactorial.
+- [docs/api-contracts.md](docs/api-contracts.md) — Contratos REST, endpoints, payloads y convenciones entre servicios.
+
+---
+
+## Dataset Sintético / Sample Dataset (Read-Only)
+
+El directorio `sample_datos_reto_prevencion (1)/` es **de solo lectura** y contiene datos 100% sintéticos en WGS84 (`EPSG:4326`), UTF-8:
+
+| Archivo | Registros | Propósito |
+| :--- | :---: | :--- |
+| `inmuebles.csv` | 915 *(910 + 5 duplicados)* | Ubicación, amenaza, vulnerabilidad física y exposición por inmueble. |
+| `hogares.csv` | 1.220 | Composición del hogar, grupo SISBEN, tenencia, canal preferido y `acepta_notificaciones`. |
+| `zonas_amenaza.geojson` | 35 features | 14 zonas (7 inundación, 5 deslizamiento, 2 incendio forestal) con polígonos alta/media y cauces. |
+| `eventos_historicos.csv` | 140 | Emergencias históricas (2015–2026) con lluvia 24h y afectaciones. |
+| `estaciones_lluvia.csv` | 4 | Estaciones pluviométricas y zonas cubiertas. |
+| `lluvia_horaria_sep2026.csv` | 2.880 | Series horarias de precipitación para alertas tempranas. |
+| `costos_referencia.csv` | 8 | Costos ficticios de mitigación vs. reubicación. |
+| `diccionario_de_datos.csv` | — | Diccionario oficial de campos. |
+
+### Anomalías de Calidad de Datos (Auditadas por `data-processing`)
+El dataset incluye errores intencionales que el pipeline de PySpark detecta, reporta y corrige:
+1. **5 filas duplicadas** en `inmuebles.csv`.
+2. **3 inmuebles** con latitud y longitud invertidas.
+3. **6 barrios** escritos en MAYÚSCULAS.
+4. **Valores faltantes** en `estado_estructural` (22) y `material_predominante` (15).
+5. **41 inmuebles** con `anio_construccion_aprox = 2026` (construcciones nuevas en zona de amenaza, en su mayoría sin visita técnica).
+
+---
+
+## Inicio Rápido / Quick Start
+
+### 1. Variables de entorno / Environment Setup
+
+Copia el archivo de ejemplo en la raíz del repositorio:
+
+```bash
+cp .env.example .env
+```
+
+En PowerShell (Windows):
+
+```powershell
+Copy-Item .env.example .env
+```
+
+> **Nota:** Por defecto, `QVAC_RUNTIME_MODE=stub` y `DRY_RUN=true` están habilitados para ejecutar toda la plataforma localmente sin descargar pesos de modelos ni requerir credenciales reales de SMTP/Twilio/WhatsApp.
+
+### 2. Ejecutar con Docker Compose / Run with Docker Compose
+
+Asegúrate de tener Docker Desktop / Docker Engine con Compose v2 instalado:
+
+```bash
+docker compose up --build
+```
+
+El dataset sintético se monta automáticamente en modo solo lectura en `/data/samples` dentro de los contenedores.
+
+Una vez iniciados los servicios:
+- **Frontend (Mapa + Editor GeoJSON + Panel de Auditoría):** `http://localhost:3000`
+- **Data Processing API:** `http://localhost:8001/health`
+- **AI QVAC API:** `http://localhost:8002/health`
+- **Notifications API:** `http://localhost:8003/health`
+
+### 3. Ejecución Local por Servicio / Local Development
+
+Cada servicio cuenta con su propio `README.md` y `.env.example` en su directorio:
+
+- **Frontend (`frontend/`):** Node.js 18+ (`npm install && npm run dev` en puerto `3000`).
+- **Data Processing (`services/data-processing/`):** Python 3.10+, FastAPI, Uvicorn y PySpark (Java 11/17 requerido para Spark; incluye soporte local/fallback para pruebas en Windows).
+- **AI QVAC (`services/ai-qvac/`):** Puerto `8002`, modo `stub` por defecto o `local` con modelo QVAC Psy.
+- **Notifications (`services/notifications/`):** Puerto `8003`, modo `DRY_RUN=true` por defecto.
+
+---
+
+## Estructura del Proyecto / Repository Structure
+
+```text
+geowarn/
+├── .env.example                          # Plantilla global de variables de entorno
+├── .gitignore                            # Exclusiones de Git (Node, Python, Spark, modelos, .env)
+├── docker-compose.yml                    # Orquestación de los 4 servicios + volumen /data/samples
+├── README.md                             # Guía principal del proyecto
+├── docs/
+│   ├── architecture.md                   # Arquitectura, diagramas y modelo de riesgo
+│   └── api-contracts.md                  # Especificación de contratos REST entre servicios
+├── frontend/                             # Aplicación web (Node.js + mapa/editor estilo GeoJSON.io)
+├── services/
+│   ├── data-processing/                  # Microservicio Python + FastAPI + PySpark (puerto 8001)
+│   ├── ai-qvac/                          # Microservicio Tether QVAC + QVAC Psy (puerto 8002)
+│   └── notifications/                    # Microservicio Email, SMS y WhatsApp (puerto 8003)
+└── sample_datos_reto_prevencion (1)/     # Dataset sintético (SOLO LECTURA)
+```
+
+---
+
+## Principios de Privacidad y Datos / Privacy & Habeas Data
+
+- Todos los datos en `sample_datos_reto_prevencion (1)/` son **100% sintéticos** y no contienen PII real (`telefono_enmascarado`).
+- El despacho de alertas respeta el campo `acepta_notificaciones` (habeas data) definido en `hogares.csv`.
+- La integración con **Tether QVAC / QVAC Psy** prioriza la inferencia local/on-device para evitar exponer datos socioeconómicos sensibles a APIs externas.

@@ -1,0 +1,112 @@
+# =============================================================================
+# GeoWarn — Multi-Service Docker Compose Configuration
+# =============================================================================
+# Services:
+#   - frontend         (port 3000): GeoJSON.io-style map/editor & audit UI
+#   - data-processing  (port 8001): FastAPI + PySpark ETL & socioeconomic risk engine
+#   - ai-qvac          (port 8002): Tether QVAC + QVAC Psy risk-brief & alert crafting
+#   - notifications    (port 8003): Multi-channel Email, SMS & WhatsApp alerts
+#
+# Every service exposes GET /health.
+# Sample dataset is mounted read-only at /data/samples.
+# =============================================================================
+
+services:
+  data-processing:
+    build:
+      context: ./services/data-processing
+      dockerfile: Dockerfile
+    container_name: geowarn-data-processing
+    ports:
+      - "${DATA_SERVICE_PORT:-8001}:8001"
+    environment:
+      PORT: "8001"
+      SAMPLES_DIR: /data/samples
+      SPARK_MASTER: "${SPARK_MASTER:-local[*]}"
+      SPARK_APP_NAME: "${SPARK_APP_NAME:-GeoWarnDataProcessing}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3000}"
+      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+    volumes:
+      - "${SAMPLES_DIR:-./sample_datos_reto_prevencion (1)}:/data/samples:ro"
+    networks:
+      - geowarn-net
+    restart: unless-stopped
+
+  ai-qvac:
+    build:
+      context: ./services/ai-qvac
+      dockerfile: Dockerfile
+    container_name: geowarn-ai-qvac
+    ports:
+      - "${AI_SERVICE_PORT:-8002}:8002"
+    environment:
+      PORT: "8002"
+      QVAC_RUNTIME_MODE: "${QVAC_RUNTIME_MODE:-stub}"
+      QVAC_MODEL_ID: "${QVAC_MODEL_ID:-qvac-psy}"
+      QVAC_MODEL_PATH: "${QVAC_MODEL_PATH:-/models/qvac-psy}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3000}"
+      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+    networks:
+      - geowarn-net
+    restart: unless-stopped
+
+  notifications:
+    build:
+      context: ./services/notifications
+      dockerfile: Dockerfile
+    container_name: geowarn-notifications
+    ports:
+      - "${NOTIFICATIONS_SERVICE_PORT:-8003}:8003"
+    environment:
+      PORT: "8003"
+      DRY_RUN: "${DRY_RUN:-true}"
+      SAMPLES_DIR: /data/samples
+      SMTP_HOST: "${SMTP_HOST:-smtp.example.com}"
+      SMTP_PORT: "${SMTP_PORT:-587}"
+      SMTP_USER: "${SMTP_USER:-}"
+      SMTP_PASS: "${SMTP_PASS:-}"
+      SMTP_FROM: "${SMTP_FROM:-alerts@geowarn.local}"
+      TWILIO_ACCOUNT_SID: "${TWILIO_ACCOUNT_SID:-}"
+      TWILIO_AUTH_TOKEN: "${TWILIO_AUTH_TOKEN:-}"
+      TWILIO_SMS_FROM: "${TWILIO_SMS_FROM:-+15550000000}"
+      TWILIO_WHATSAPP_FROM: "${TWILIO_WHATSAPP_FROM:-whatsapp:+14155238886}"
+      WHATSAPP_CLOUD_API_TOKEN: "${WHATSAPP_CLOUD_API_TOKEN:-}"
+      WHATSAPP_PHONE_NUMBER_ID: "${WHATSAPP_PHONE_NUMBER_ID:-}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3000}"
+      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+    volumes:
+      - "${SAMPLES_DIR:-./sample_datos_reto_prevencion (1)}:/data/samples:ro"
+    networks:
+      - geowarn-net
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_DATA_API_URL: "${VITE_DATA_API_URL:-http://localhost:8001}"
+        VITE_AI_API_URL: "${VITE_AI_API_URL:-http://localhost:8002}"
+        VITE_NOTIFICATIONS_API_URL: "${VITE_NOTIFICATIONS_API_URL:-http://localhost:8003}"
+    container_name: geowarn-frontend
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    environment:
+      PORT: "3000"
+      SAMPLES_DIR: /data/samples
+      VITE_DATA_API_URL: "${VITE_DATA_API_URL:-http://localhost:8001}"
+      VITE_AI_API_URL: "${VITE_AI_API_URL:-http://localhost:8002}"
+      VITE_NOTIFICATIONS_API_URL: "${VITE_NOTIFICATIONS_API_URL:-http://localhost:8003}"
+    volumes:
+      - "${SAMPLES_DIR:-./sample_datos_reto_prevencion (1)}:/data/samples:ro"
+    depends_on:
+      - data-processing
+      - ai-qvac
+      - notifications
+    networks:
+      - geowarn-net
+    restart: unless-stopped
+
+networks:
+  geowarn-net:
+    driver: bridge

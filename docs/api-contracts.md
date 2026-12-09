@@ -1,0 +1,375 @@
+# GeoWarn — Contratos de API / API Contracts
+
+Este documento define las convenciones compartidas y los contratos REST de los microservicios de **GeoWarn**.
+
+## 1. Convenciones Generales
+
+- **Protocolo y Formato:** HTTP/1.1 JSON (`Content-Type: application/json; charset=utf-8`), salvo respuestas GeoJSON (`application/geo+json` o `application/json`).
+- **CORS:** Todos los microservicios habilitan CORS para `CORS_ORIGINS` (por defecto `http://localhost:3000`).
+- **Versionado:** Rutas de negocio bajo prefijo `/api/v1/...`.
+- **Health Check Obligatorio:** Todos los servicios exponen `GET /health` retornando HTTP `200 OK` cuando están operativos.
+
+### URLs Base por Defecto
+
+| Servicio | Variable en Frontend | URL Local | URL Interna Docker |
+| :--- | :--- | :--- | :--- |
+| `data-processing` | `VITE_DATA_API_URL` | `http://localhost:8001` | `http://data-processing:8001` |
+| `ai-qvac` | `VITE_AI_API_URL` | `http://localhost:8002` | `http://ai-qvac:8002` |
+| `notifications` | `VITE_NOTIFICATIONS_API_URL` | `http://localhost:8003` | `http://notifications:8003` |
+
+### Formato Estándar de Error
+
+```json
+{
+  "error": "validation_error",
+  "message": "Descripción legible del error",
+  "details": {}
+}
+```
+
+---
+
+## 2. Data Processing Service (`services/data-processing` — Puerto `8001`)
+
+### `GET /health`
+Verifica disponibilidad del servicio y estado del motor de procesamiento (PySpark / fallback).
+
+**Response `200 OK`:**
+```json
+{
+  "status": "ok",
+  "service": "data-processing",
+  "engine": "pyspark",
+  "samples_dir": "/data/samples"
+}
+```
+
+### `GET /api/v1/audit/data-quality`
+Retorna el reporte de auditoría de calidad de datos tras ejecutar el pipeline de detección y limpieza sobre `inmuebles.csv` y tablas relacionadas.
+
+**Response `200 OK`:**
+```json
+{
+  "total_raw_records": 915,
+  "total_cleaned_records": 910,
+  "anomalies": {
+    "duplicate_rows_removed": 5,
+    "swapped_coordinates_fixed": 3,
+    "uppercase_barrios_normalized": 6,
+    "missing_estado_estructural": 22,
+    "missing_material_predominante": 15,
+    "new_constructions_2026": 41
+  }
+}
+```
+
+### `GET /api/v1/audit/risk-summary`
+Retorna la distribución del riesgo multifactorial (amenaza + vulnerabilidad física + vulnerabilidad social/exposición) agregado por zona, barrio, grupo SISBEN y poblaciones vulnerables.
+
+**Query params opcionales:** `tipo_amenaza`, `nivel_riesgo`, `id_zona`, `barrio`.
+
+**Response `200 OK`:**
+```json
+{
+  "summary": {
+    "total_properties": 910,
+    "total_households": 1220,
+    "total_people": 4120,
+    "risk_distribution": {
+      "critico": 120,
+      "alto": 280,
+      "medio": 350,
+      "bajo": 160
+    }
+  },
+  "by_zone": [],
+  "by_barrio": [],
+  "by_sisben": [],
+  "vulnerable_populations": {
+    "menores_5": 0,
+    "adultos_mayores": 0,
+    "personas_discapacidad": 0
+  }
+}
+```
+
+### `GET /api/v1/geojson/risk-points`
+Retorna los inmuebles limpios y enriquecidos con puntaje de riesgo y atributos socioeconómicos como un `FeatureCollection` GeoJSON (WGS84).
+
+**Query params opcionales:** `id_zona`, `tipo_amenaza`, `min_risk_score`, `limit`.
+
+**Response `200 OK` (`application/geo+json` o `application/json`):**
+```json
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [-74.7765, 10.9655]
+      },
+      "properties": {
+        "id_inmueble": "INM-00001",
+        "id_zona": "ZI-01",
+        "barrio": "San Isidro",
+        "tipo_amenaza": "inundacion",
+        "nivel_amenaza": "alta",
+        "risk_score": 0.84,
+        "risk_level": "critico",
+        "num_personas": 7,
+        "menores_5": 1,
+        "adultos_mayores": 1,
+        "personas_discapacidad": 0,
+        "grupo_sisben": "A"
+      }
+    }
+  ]
+}
+```
+
+### `GET /api/v1/early-warning/rainfall`
+Retorna el resumen pluviométrico a partir de `estaciones_lluvia.csv` y `lluvia_horaria_sep2026.csv`, comparando lecturas contra `umbral_lluvia_mm_h` de `zonas_amenaza.geojson`.
+
+**Response `200 OK`:**
+```json
+{
+  "stations": [
+    {
+      "id_estacion": "EST-01",
+      "nombre": "Estación Suroriente",
+      "zonas_cubiertas": ["ZI-01", "ZI-02"],
+      "max_lluvia_mm_h": 34.2,
+      "exceedances_count": 3,
+      "alert_status": "warning"
+    }
+  ]
+}
+```
+
+---
+
+## 3. AI Service — Tether QVAC & QVAC Psy (`services/ai-qvac` — Puerto `8002`)
+
+### `GET /health`
+Reporta el estado del servicio, el modo de ejecución QVAC (`stub` | `local`) y la disponibilidad del modelo.
+
+**Response `200 OK`:**
+```json
+{
+  "status": "ok",
+  "service": "ai-qvac",
+  "runtime_mode": "stub",
+  "model_id": "qvac-psy",
+  "model_ready": true
+}
+```
+
+### `GET /api/v1/models`
+Lista el modelo QVAC Psy configurado, sus capacidades y estado de carga.
+
+**Response `200 OK`:**
+```json
+{
+  "runtime_mode": "stub",
+  "models": [
+    {
+      "id": "qvac-psy",
+      "provider": "tether-qvac",
+      "capabilities": ["risk-brief", "empathetic-alert-crafting"],
+      "ready": true
+    }
+  ]
+}
+```
+
+### `POST /api/v1/analyze/risk-brief`
+Genera un resumen ejecutivo y comunitario en lenguaje claro con recomendaciones preventivas a partir de métricas de amenaza y vulnerabilidad socioeconómica.
+
+**Request Body:**
+```json
+{
+  "zone_id": "ZI-01",
+  "zone_name": "Zona Inundación Cauce Norte",
+  "hazard_type": "inundacion",
+  "risk_level": "critico",
+  "metrics": {
+    "properties_count": 65,
+    "households_count": 88,
+    "menores_5": 24,
+    "adultos_mayores": 19,
+    "personas_discapacidad": 6,
+    "sisben_a_b_pct": 78.5
+  },
+  "language": "es"
+}
+```
+
+**Response `200 OK`:**
+```json
+{
+  "model_id": "qvac-psy",
+  "runtime_mode": "stub",
+  "summary": "Resumen claro y empático de la situación de riesgo en ZI-01...",
+  "recommendations": [
+    "Priorizar visitas técnicas en viviendas con adultos mayores y menores de 5 años.",
+    "Activar puntos de encuentro seguros y rutas de evacuación accesibles."
+  ]
+}
+```
+
+### `POST /api/v1/alerts/craft-message`
+Redacta mensajes de alerta temprana accesibles y orientados a reducir el pánico, adaptados al perfil del hogar vulnerable y al canal de entrega (`whatsapp`, `sms`, `email`).
+
+**Request Body:**
+```json
+{
+  "zone_id": "ZI-01",
+  "hazard_type": "inundacion",
+  "severity": "alta",
+  "channel": "whatsapp",
+  "household_profile": {
+    "menores_5": 1,
+    "adultos_mayores": 1,
+    "personas_discapacidad": 0,
+    "language": "es"
+  },
+  "action_instructions": "Desplazarse al punto de encuentro del colegio comunitario."
+}
+```
+
+**Response `200 OK`:**
+```json
+{
+  "model_id": "qvac-psy",
+  "runtime_mode": "stub",
+  "channel": "whatsapp",
+  "subject": "Alerta preventiva de inundación — Zona ZI-01",
+  "message": "Mantenga la calma. Se registran lluvias fuertes en su sector...",
+  "tone": "calm_supportive"
+}
+```
+
+---
+
+## 4. Notifications Service (`services/notifications` — Puerto `8003`)
+
+### `GET /health`
+Reporta los canales habilitados y el estado de `DRY_RUN`.
+
+**Response `200 OK`:**
+```json
+{
+  "status": "ok",
+  "service": "notifications",
+  "dry_run": true,
+  "channels": {
+    "email": true,
+    "sms": true,
+    "whatsapp": true
+  }
+}
+```
+
+### `POST /api/v1/notifications/send`
+Envía una notificación individual por `email`, `sms` o `whatsapp` y registra el resultado para auditoría.
+
+**Request Body:**
+```json
+{
+  "channel": "whatsapp",
+  "recipient": "+573000001234",
+  "subject": "Alerta preventiva GeoWarn",
+  "message": "Mantenga la calma. Lluvias intensas en Zona ZI-01.",
+  "severity": "alta",
+  "metadata": {
+    "id_hogar": "HOG-00001",
+    "id_zona": "ZI-01"
+  }
+}
+```
+
+**Response `200 OK` (o `201 Created`):**
+```json
+{
+  "id": "notif-uuid",
+  "channel": "whatsapp",
+  "recipient": "+573000001234",
+  "status": "simulated",
+  "dry_run": true,
+  "timestamp": "2026-09-03T15:05:00Z"
+}
+```
+
+### `POST /api/v1/notifications/broadcast`
+Despacha una alerta masiva multicanal a una lista de hogares/destinatarios respetando su canal preferido y nivel de severidad, retornando el estado por destinatario.
+
+**Request Body:**
+```json
+{
+  "severity": "alta",
+  "subject": "Alerta temprana — Zona ZI-01",
+  "message": "Se recomienda evacuación preventiva hacia el punto seguro.",
+  "recipients": [
+    {
+      "id_hogar": "HOG-00001",
+      "channel": "whatsapp",
+      "address": "+573000001234",
+      "acepta_notificaciones": true
+    },
+    {
+      "id_hogar": "HOG-00002",
+      "channel": "sms",
+      "address": "+573000005678",
+      "acepta_notificaciones": true
+    }
+  ]
+}
+```
+
+**Response `200 OK`:**
+```json
+{
+  "broadcast_id": "bcast-uuid",
+  "dry_run": true,
+  "total": 2,
+  "sent": 2,
+  "skipped": 0,
+  "failed": 0,
+  "results": [
+    {
+      "id_hogar": "HOG-00001",
+      "channel": "whatsapp",
+      "status": "simulated"
+    },
+    {
+      "id_hogar": "HOG-00002",
+      "channel": "sms",
+      "status": "simulated"
+    }
+  ]
+}
+```
+
+### `GET /api/v1/notifications/history`
+Retorna el historial auditable de notificaciones enviadas o simuladas.
+
+**Query params opcionales:** `channel`, `status`, `limit`.
+
+**Response `200 OK`:**
+```json
+{
+  "total": 2,
+  "items": [
+    {
+      "id": "notif-uuid",
+      "channel": "whatsapp",
+      "recipient": "+573000001234",
+      "severity": "alta",
+      "status": "simulated",
+      "dry_run": true,
+      "timestamp": "2026-09-03T15:05:00Z"
+    }
+  ]
+}
+```
