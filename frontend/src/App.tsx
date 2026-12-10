@@ -399,6 +399,11 @@ export function App() {
             {tab === 'plan' && plan && (
               <PlanPanel
                 plan={plan}
+                houses={houses}
+                onSelectHouse={(id) => {
+                  setHouseFilter(EMPTY_FILTER);
+                  handleSelectHouse(id);
+                }}
                 onSelectZone={(id) => {
                   const zone = zones.find((z) => z.id === id);
                   if (zone) handleSelectZone(zone);

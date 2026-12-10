@@ -1390,3 +1390,7 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 
 @media (max-width: 1150px) { .demo-pill, .topbar-status, .brand-sub { display: none; } }
 @media (max-width: 960px) { .topbar-search input { width: 90px; } .map-toolbar .map-select { display: none; } }
+
+.order-switch { display: flex; gap: 4px; padding: 4px; border-radius: 10px; background: #e5efe8; }
+.order-switch button { flex: 1; padding: 8px; border: none; border-radius: 8px; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.order-switch button[aria-pressed='true'] { background: #ffffff; box-shadow: 0 1px 4px rgba(16, 47, 47, 0.15); }

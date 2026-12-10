@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import rawBackup from '../../../public/data/respaldo.json?raw';
 import type { HazardFeature } from '../../types/geowarn';
 import { EMPTY_FILTER, type PreventionPlan } from '../../types/plan';
-import { matchesFilter, normalizePropertyId } from '../houses';
+import { compareUrgency, matchesFilter, normalizePropertyId } from '../houses';
 
 describe('houses', () => {
   it.each(['INM-00483', 'inm483', '483', ' inm 483 '])('reads %s as an id', (raw) => {
@@ -12,6 +12,13 @@ describe('houses', () => {
   it('rejects text that is not an id', () => {
     expect(normalizePropertyId('San Isidro')).toBeNull();
     expect(normalizePropertyId('')).toBeNull();
+  });
+
+  it('puts relocations first, then the highest score', () => {
+    const house = (medida: string, indice_riesgo: number) =>
+      ({ type: 'Feature', geometry: { type: 'Point', coordinates: [0, 0] }, properties: { medida, indice_riesgo } }) as HazardFeature;
+    const sorted = [house('comunicar', 20), house('mitigar', 86), house('reubicar', 78), house('reubicar', 88)].sort(compareUrgency);
+    expect(sorted.map((h) => h.properties.indice_riesgo)).toEqual([88, 78, 86, 20]);
   });
 
   it('combines filters', () => {
