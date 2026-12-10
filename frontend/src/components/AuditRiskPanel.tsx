@@ -18,6 +18,7 @@ import type {
   DataQualityReport,
   HazardFeatureCollection,
   NotificationRecord,
+  PredictiveCatastropheResponse,
   RainfallWarning,
   RiskSummary,
   ServiceHealth,
@@ -27,6 +28,7 @@ import {
   fetchDataQuality,
   fetchRainfallWarning,
   fetchRiskSummary,
+  isUnauthorized,
   requestAiCraftAlert,
   requestAiRiskBrief,
   sendNotification,
@@ -35,11 +37,15 @@ import {
 import type { PreventionPlan } from '../types/plan';
 import { getHazardLabel } from '../utils/hazardStyles';
 import { getIncidentEmoji } from '../utils/incidents';
+import { PredictivePanel } from './PredictivePanel';
 
 interface AuditRiskPanelProps {
   geoJson: HazardFeatureCollection | null;
   plan: PreventionPlan | null;
+  predictive?: PredictiveCatastropheResponse | null;
   onSelectZone: (idZona: string) => void;
+  onRequireLogin?: () => void;
+  onRefreshPredictive?: () => Promise<void> | void;
 }
 
 function pct(part: number, total: number): string {
@@ -47,13 +53,21 @@ function pct(part: number, total: number): string {
   return `${((part / total) * 100).toFixed(1)}%`;
 }
 
-export function AuditRiskPanel({ geoJson, plan, onSelectZone }: AuditRiskPanelProps) {
+export function AuditRiskPanel({
+  geoJson,
+  plan,
+  predictive,
+  onSelectZone,
+  onRequireLogin,
+  onRefreshPredictive,
+}: AuditRiskPanelProps) {
   const [health, setHealth] = useState<ServiceHealth[]>([]);
   const [quality, setQuality] = useState<DataQualityReport | null>(null);
   const [riskSummary, setRiskSummary] = useState<RiskSummary | null>(null);
   const [rainfall, setRainfall] = useState<RainfallWarning | null>(null);
   const [loading, setLoading] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
+  const [authExpired, setAuthExpired] = useState(false);
 
   // AI & Notifications interactive state
   const [selectedZoneId, setSelectedZoneId] = useState('ZI-01');
@@ -90,28 +104,35 @@ export function AuditRiskPanel({ geoJson, plan, onSelectZone }: AuditRiskPanelPr
   const loadAll = useCallback(async () => {
     setLoading(true);
     setDataError(null);
+    setAuthExpired(false);
     try {
       const [h, qRes, rRes, rainRes] = await Promise.all([
         checkAllServicesHealth(),
         fetchDataQuality().then(
           (value) => ({ ok: true as const, value }),
-          () => ({ ok: false as const })
+          (err: unknown) => ({ ok: false as const, unauthorized: isUnauthorized(err) })
         ),
         fetchRiskSummary().then(
           (value) => ({ ok: true as const, value }),
-          () => ({ ok: false as const })
+          (err: unknown) => ({ ok: false as const, unauthorized: isUnauthorized(err) })
         ),
         fetchRainfallWarning().then(
           (value) => ({ ok: true as const, value }),
-          () => ({ ok: false as const })
+          (err: unknown) => ({ ok: false as const, unauthorized: isUnauthorized(err) })
         ),
+        Promise.resolve(onRefreshPredictive?.()).catch(() => undefined),
       ]);
       setHealth(h);
       setQuality(qRes.ok ? qRes.value : null);
       setRiskSummary(rRes.ok ? rRes.value : null);
       setRainfall(rainRes.ok ? rainRes.value : null);
 
-      if (!qRes.ok || !rRes.ok || !rainRes.ok) {
+      if ((!qRes.ok && qRes.unauthorized) || (!rRes.ok && rRes.unauthorized)) {
+        setAuthExpired(true);
+        setDataError(
+          'Tu sesión expiró o no tiene cookie de autenticación válida (401). Vuelve a iniciar sesión para recargar los datos protegidos.'
+        );
+      } else if (!qRes.ok || !rRes.ok || !rainRes.ok) {
         setDataError(
           'No se pudo obtener la información del servidor. Verifica que el backend esté en ejecución e intenta recargar.'
         );
@@ -119,7 +140,7 @@ export function AuditRiskPanel({ geoJson, plan, onSelectZone }: AuditRiskPanelPr
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [onRefreshPredictive]);
 
   useEffect(() => {
     void loadAll();
@@ -222,14 +243,23 @@ export function AuditRiskPanel({ geoJson, plan, onSelectZone }: AuditRiskPanelPr
           <div className="card-header">
             <div className="card-title">
               <AlertTriangle size={15} />
-              <span>Sin conexión con el servidor</span>
+              <span>{authExpired ? 'Sesión expirada (401)' : 'Sin conexión con el servidor'}</span>
             </div>
           </div>
           <p className="error-card-text">{dataError}</p>
           <div className="button-row">
+            {authExpired && onRequireLogin && (
+              <button
+                type="button"
+                className="btn-sm btn-primary"
+                onClick={onRequireLogin}
+              >
+                <span>Volver a entrar</span>
+              </button>
+            )}
             <button
               type="button"
-              className="btn-sm btn-primary"
+              className={authExpired ? 'btn-sm' : 'btn-sm btn-primary'}
               onClick={loadAll}
               disabled={loading}
             >
@@ -240,7 +270,10 @@ export function AuditRiskPanel({ geoJson, plan, onSelectZone }: AuditRiskPanelPr
         </section>
       )}
 
-      {/* 1. Métricas de Prioridades de Inmuebles */}
+      {/* 1. Modelo Predictivo de Catástrofes y Viabilidad (QVAC Psy) */}
+      <PredictivePanel predictive={predictive ?? null} onSelectZone={onSelectZone} />
+
+      {/* 2. Métricas de Prioridades de Inmuebles */}
       {riskSummary && dist && (
         <section className="audit-card">
           <div className="card-header">

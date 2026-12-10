@@ -9,6 +9,8 @@ import type {
   AligeoTranslateResponse,
   CraftMessageRequest,
   CraftMessageResponse,
+  PredictiveViabilityRequest,
+  PredictiveViabilityResponse,
   QvacModelStatus,
   QvacProviderStatus,
   QvacPsyModelInfo,
@@ -25,6 +27,7 @@ import {
   buildAligeoSystemPrompt,
   buildAligeoUserPrompt,
   buildCraftMessagePrompt,
+  buildPredictiveViabilityPrompts,
   buildRiskBriefPrompt,
   buildTranslatePsyPrompts,
   QVAC_PSY_ALERT_SYSTEM_PROMPT,
@@ -81,6 +84,16 @@ const RawAligeoChatSchema = z.object({
 const RawTranslatePsySchema = z.object({
   translated_text: z.string().min(1),
   plain_language_note: z.string().default('Traducción adaptada con TranslatePsy.'),
+});
+
+const RawPredictiveViabilitySchema = z.object({
+  viabilidad_general: z
+    .enum(['alta', 'condicionada', 'critica_reubicacion_inmediata'])
+    .default('condicionada'),
+  resumen_viabilidad: z.string().min(1),
+  analisis_temporal: z.string().min(1),
+  analisis_inversion_recursos: z.string().min(1),
+  recomendaciones_viabilidad: z.array(z.string()).default([]),
 });
 
 function extractJsonObject(rawText: string): unknown {
@@ -475,6 +488,34 @@ export class LocalQvacPsyProvider implements QvacPsyProvider {
       target_language: input.target_language,
       translated_text: parsed.translated_text,
       plain_language_note: parsed.plain_language_note,
+    };
+  }
+
+  async analyzePredictiveViability(
+    input: PredictiveViabilityRequest,
+  ): Promise<PredictiveViabilityResponse> {
+    const prompts = buildPredictiveViabilityPrompts(input);
+    const rawText = await this.runLocalCompletion(prompts.system, prompts.user);
+    const parsed = RawPredictiveViabilitySchema.parse(extractJsonObject(rawText));
+
+    return {
+      model_id: this.config.modelId,
+      runtime_mode: 'local',
+      zone_id: input.zone_id,
+      zone_name: input.zone_name,
+      viabilidad_general: parsed.viabilidad_general,
+      resumen_viabilidad: parsed.resumen_viabilidad,
+      analisis_temporal: parsed.analisis_temporal,
+      analisis_inversion_recursos: parsed.analisis_inversion_recursos,
+      recomendaciones_viabilidad: parsed.recomendaciones_viabilidad,
+      nota_decision:
+        'Evaluación de viabilidad generada con QVAC Psy para apoyar la toma de decisiones del funcionario. La decisión final corresponde al gestor.',
+      provider_metadata: {
+        model_id: this.config.modelId,
+        runtime_mode: 'local',
+        local_inference_only: true,
+        generated_at: new Date().toISOString(),
+      },
     };
   }
 

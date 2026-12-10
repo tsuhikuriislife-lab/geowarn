@@ -266,4 +266,35 @@ describe('GeoWarn ai-qvac REST API', () => {
     expect(clearRes.status).toBe(200);
     expect(clearRes.body.cleared).toBe(true);
   });
+
+  it('POST /api/v1/analyze/predictive-viability evaluates relocation vs mitigation viability', async () => {
+    const app = await buildTestApp();
+    const res = await request(app)
+      .post('/api/v1/analyze/predictive-viability')
+      .send({
+        zone_id: 'ZI-01',
+        zone_name: 'San Isidro',
+        hazard_type: 'inundacion',
+        zone_level: 'critico',
+        mean_interval_days: 180,
+        std_interval_days: 42,
+        days_since_last_event: 162,
+        estimated_days_remaining: 18,
+        catastrophe_probability: 0.84,
+        recommended_measure: 'reubicacion_temporal_primero',
+        temporary_relocation_priority: true,
+        houses_to_relocate_temporarily: 24,
+        people_protected_first: 89,
+        vulnerable_in_critical: 14,
+        local_approved_reports: 2,
+        local_pending_reports: 1,
+        plan_cost_cop: 480000000,
+        relocate_all_cost_cop: 1900000000,
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.viabilidad_general).toBe('critica_reubicacion_inmediata');
+    expect(res.body.resumen_viabilidad).toContain('reubicación temporal');
+    expect(res.body.recomendaciones_viabilidad.length).toBeGreaterThanOrEqual(3);
+  });
 });

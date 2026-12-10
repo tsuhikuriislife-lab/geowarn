@@ -6,6 +6,7 @@ import type {
   HazardProperties,
   HistoricalEvent,
   LayerFilters,
+  PredictiveCatastropheResponse,
   RainfallWarning,
 } from './types/geowarn';
 import { detectZoneAtPoint } from './utils/geojsonUtils';
@@ -29,6 +30,7 @@ import {
   fetchFamilyHome,
   fetchHistoricalEvents,
   fetchHouses,
+  fetchPredictiveCatastrophes,
   fetchPreventionPlan,
   fetchPublicProperty,
   fetchRainfallWarning,
@@ -120,6 +122,7 @@ export function App() {
   const [statusBanner, setStatusBanner] = useState<string>('Cargando zonas de amenaza…');
   const [historicalEvents, setHistoricalEvents] = useState<HistoricalEvent[]>([]);
   const [rainfallWarning, setRainfallWarning] = useState<RainfallWarning | null>(null);
+  const [predictiveReport, setPredictiveReport] = useState<PredictiveCatastropheResponse | null>(null);
 
   const loadSampleGeoJson = useCallback(async () => {
     try {
@@ -179,11 +182,15 @@ export function App() {
       .catch(() => setRainfallWarning(null));
     if (role !== 'equipo') {
       setHistoricalEvents([]);
+      setPredictiveReport(null);
       return;
     }
     void fetchHistoricalEvents()
       .then(setHistoricalEvents)
       .catch(() => setHistoricalEvents([]));
+    void fetchPredictiveCatastrophes()
+      .then(setPredictiveReport)
+      .catch(() => setPredictiveReport(null));
   }, [role]);
 
   const aligeoContext = useMemo<Record<string, unknown>>(() => {
@@ -277,6 +284,14 @@ export function App() {
       })),
       rainfall_stations: rainfallWarning?.stations ?? [],
       historical_events: zoneEvents.slice(0, 20),
+      predictive_summary: predictiveReport?.resumen ?? null,
+      predictive_top_zones: (predictiveReport?.zonas ?? []).slice(0, 6).map((z) => ({
+        orden_predictivo: z.orden_predictivo,
+        id_zona: z.id_zona,
+        probabilidad_pct: z.probabilidad_pct,
+        dias_estimados_siguiente: z.dias_estimados_siguiente,
+        reubicacion_temporal_prioritaria: z.reubicacion_temporal_prioritaria,
+      })),
     };
   }, [
     role,
@@ -289,6 +304,7 @@ export function App() {
     publicResult,
     historicalEvents,
     rainfallWarning,
+    predictiveReport,
   ]);
 
   const handleSelectZone = useCallback((zone: HazardZone) => {
@@ -395,6 +411,18 @@ export function App() {
       .then(setPlan)
       .catch(() => setStatusBanner('No se pudo cargar el plan de prevención'));
   }, []);
+
+  // Si la cookie de sesión expira y el refresh falla, pide volver a iniciar sesión.
+  useEffect(() => {
+    const onExpired = () => {
+      if (role === 'equipo' || role === 'campo') {
+        setStatusBanner('Tu sesión expiró. Vuelve a iniciar sesión.');
+        setDialog('entrar');
+      }
+    };
+    window.addEventListener('geowarn:session-expired', onExpired);
+    return () => window.removeEventListener('geowarn:session-expired', onExpired);
+  }, [role]);
 
   // Restaura sesión existente si hay cookie HttpOnly válida en el navegador.
   useEffect(() => {
@@ -580,6 +608,7 @@ export function App() {
   // Reportes para el personal y novedades para la familia
   const refresh = useCallback(async () => {
     if (role === 'equipo' || role === 'campo') await fetchReports().then(setReports, () => undefined);
+    if (role === 'equipo') await fetchPredictiveCatastrophes().then(setPredictiveReport, () => undefined);
     if (role === 'familia') await fetchFamilyHome().then(setFamily, () => undefined);
   }, [role]);
   useEffect(() => {
@@ -796,6 +825,7 @@ export function App() {
             {tab === 'plan' && plan && (
               <PlanPanel
                 plan={plan}
+                predictive={role === 'equipo' ? predictiveReport : null}
                 houses={houses}
                 onSelectHouse={(id) => {
                   setHouseFilter(EMPTY_FILTER);
@@ -860,7 +890,19 @@ export function App() {
                 onSaveVisit={saveVisit}
               />
             )}
-            {tab === 'datos' && role === 'equipo' && <AuditRiskPanel geoJson={geoJson} plan={plan} onSelectZone={handleSelectZoneId} />}
+            {tab === 'datos' && role === 'equipo' && (
+              <AuditRiskPanel
+                geoJson={geoJson}
+                plan={plan}
+                predictive={predictiveReport}
+                onSelectZone={handleSelectZoneId}
+                onRequireLogin={() => setDialog('entrar')}
+                onRefreshPredictive={async () => {
+                  const fresh = await fetchPredictiveCatastrophes();
+                  setPredictiveReport(fresh);
+                }}
+              />
+            )}
           </div>
         </aside>
       </main>

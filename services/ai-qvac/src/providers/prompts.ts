@@ -2,6 +2,7 @@ import type {
   AligeoChatRequest,
   AligeoTranslateRequest,
   CraftMessageRequest,
+  PredictiveViabilityRequest,
   RiskBriefRequest,
 } from '../types/qvac.js';
 import { sanitizeContextForRole } from './aligeoGuardrails.js';
@@ -146,5 +147,30 @@ export function buildTranslatePsyPrompts(input: AligeoTranslateRequest): {
       null,
       2,
     ),
+  };
+}
+
+export function buildPredictiveViabilityPrompts(input: PredictiveViabilityRequest): {
+  system: string;
+  user: string;
+} {
+  return {
+    system: [
+      'You are QVAC Psy advising a municipal disaster-risk manager on decision viability for GeoWarn.',
+      'Evaluate whether the proposed intervention (temporary family relocation vs structural mitigation) is viable given:',
+      '- Mean days between catastrophes (mu) and standard deviation (sigma)',
+      '- Catastrophe probability and estimated days remaining before next event',
+      '- Humanitarian rule: if time is insufficient to complete structural mitigation safely, temporary relocation of families MUST come before material works ("primero las vidas, luego lo material").',
+      '- Strict scope rule: ONLY properties in "critico" and "alto" risk states are eligible for relocation; properties in "medio" or "bajo" risk MUST NOT be relocated.',
+      '- Investment trade-offs (plan cost vs full relocation cost) and local approved/pending reports.',
+      'Be concrete, concise, in Spanish, and act ONLY as decision-support for the official.',
+      'Return ONLY a JSON object with keys:',
+      '- viabilidad_general: "alta" | "condicionada" | "critica_reubicacion_inmediata"',
+      '- resumen_viabilidad: string (2-3 clear sentences)',
+      '- analisis_temporal: string (evaluates remaining days vs 60-day mitigation window considering sigma)',
+      '- analisis_inversion_recursos: string (evaluates where to invest resources first)',
+      '- recomendaciones_viabilidad: string[] (3-4 actionable checks/steps)',
+    ].join('\n'),
+    user: JSON.stringify(input, null, 2),
   };
 }

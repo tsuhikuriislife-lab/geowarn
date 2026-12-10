@@ -410,6 +410,52 @@ export interface AligeoTranscribeResponse {
 }
 
 // ---------------------------------------------------------------------------
+// POST /api/v1/analyze/predictive-viability
+// ---------------------------------------------------------------------------
+
+export const PredictiveViabilityRequestSchema = z.object({
+  zone_id: z.string().min(1, 'zone_id is required'),
+  zone_name: z.string().min(1),
+  hazard_type: z.string().min(1),
+  zone_level: z.string().min(1),
+  mean_interval_days: z.number().nonnegative(),
+  std_interval_days: z.number().nonnegative(),
+  days_since_last_event: z.number().nonnegative(),
+  estimated_days_remaining: z.number().nonnegative(),
+  estimated_next_date: z.string().optional(),
+  catastrophe_probability: z.number().min(0).max(1),
+  recommended_measure: z.string().min(1),
+  temporary_relocation_priority: z.boolean().default(false),
+  houses_to_relocate_temporarily: z.number().int().nonnegative().default(0),
+  people_protected_first: z.number().int().nonnegative().default(0),
+  vulnerable_in_critical: z.number().int().nonnegative().default(0),
+  local_approved_reports: z.number().int().nonnegative().default(0),
+  local_pending_reports: z.number().int().nonnegative().default(0),
+  plan_cost_cop: z.number().nonnegative().optional(),
+  relocate_all_cost_cop: z.number().nonnegative().optional(),
+});
+export type PredictiveViabilityRequest = z.infer<typeof PredictiveViabilityRequestSchema>;
+
+export interface PredictiveViabilityResponse {
+  model_id: string;
+  runtime_mode: QvacRuntimeMode;
+  zone_id: string;
+  zone_name: string;
+  viabilidad_general: 'alta' | 'condicionada' | 'critica_reubicacion_inmediata';
+  resumen_viabilidad: string;
+  analisis_temporal: string;
+  analisis_inversion_recursos: string;
+  recomendaciones_viabilidad: string[];
+  nota_decision: string;
+  provider_metadata: {
+    model_id: string;
+    runtime_mode: QvacRuntimeMode;
+    local_inference_only: boolean;
+    generated_at: string;
+  };
+}
+
+// ---------------------------------------------------------------------------
 // QvacPsyProvider Interface
 // ---------------------------------------------------------------------------
 
@@ -422,5 +468,8 @@ export interface QvacPsyProvider {
   craftAlertMessage(input: CraftMessageRequest): Promise<CraftMessageResponse>;
   chatWithAligeo(input: AligeoChatRequest): Promise<AligeoChatResponse>;
   translateWithPsy(input: AligeoTranslateRequest): Promise<AligeoTranslateResponse>;
+  analyzePredictiveViability(
+    input: PredictiveViabilityRequest,
+  ): Promise<PredictiveViabilityResponse>;
   shutdown(): Promise<void>;
 }
