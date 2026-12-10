@@ -8,6 +8,8 @@ export interface AppConfig {
   logLevel: string;
   corsOrigins: string[];
   samplesDir: string;
+  dataApiUrl: string;
+  mailpitUiUrl: string;
   auditLogMaxEntries: number;
   smtp: {
     host: string;
@@ -16,6 +18,7 @@ export interface AppConfig {
     user: string;
     pass: string;
     from: string;
+    alwaysSend: boolean;
   };
   twilio: {
     accountSid: string;
@@ -64,6 +67,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     logLevel: (env.LOG_LEVEL ?? "INFO").toUpperCase(),
     corsOrigins,
     samplesDir: env.SAMPLES_DIR ?? "../../sample_datos_reto_prevencion (1)",
+    dataApiUrl: (env.DATA_API_URL ?? "http://localhost:8001").replace(/\/+$/, ""),
+    mailpitUiUrl: (env.MAILPIT_UI_URL ?? "http://localhost:8025").replace(/\/+$/, ""),
     auditLogMaxEntries: parseIntSafe(env.AUDIT_LOG_MAX_ENTRIES, 5000),
     smtp: {
       host: env.SMTP_HOST?.trim() || "smtp.example.com",
@@ -72,6 +77,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       user: env.SMTP_USER?.trim() ?? "",
       pass: env.SMTP_PASS?.trim() ?? "",
       from: env.SMTP_FROM?.trim() || "alerts@geowarn.local",
+      alwaysSend: parseBool(env.SMTP_ALWAYS_SEND, false),
     },
     twilio: {
       accountSid: env.TWILIO_ACCOUNT_SID?.trim() ?? "",

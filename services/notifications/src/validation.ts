@@ -222,6 +222,16 @@ export const historyQuerySchema = z.object({
     }),
 });
 
+export const autoDispatchSchema = z.object({
+  zone_id: z.string().trim().min(1).max(32).optional(),
+  severity: severitySchema,
+  subject: z.string().trim().max(200).optional(),
+  message: z.string().trim().min(1).max(4000).optional(),
+  hazard_type: z.string().trim().max(64).optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional().default(25),
+  override_consent_for_critical: z.boolean().optional().default(false),
+});
+
 export type ValidatedHistoryQuery = {
   channel?: NotificationChannel;
   status?: NotificationStatus;

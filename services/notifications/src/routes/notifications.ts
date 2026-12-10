@@ -3,6 +3,7 @@ import { ZodError } from "zod";
 import type { NotificationService } from "../services/notificationService.js";
 import { listAlertTemplates } from "../templates.js";
 import {
+  autoDispatchSchema,
   broadcastSchema,
   historyQuerySchema,
   sendNotificationSchema,
@@ -44,6 +45,21 @@ export function createNotificationsRouter(service: NotificationService): Router 
       }
 
       const summary = await service.broadcast(parsed.data);
+      res.status(200).json(summary);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/auto-dispatch", async (req, res, next) => {
+    try {
+      const parsed = autoDispatchSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json(formatZodError(parsed.error));
+        return;
+      }
+
+      const summary = await service.autoDispatch(parsed.data);
       res.status(200).json(summary);
     } catch (error) {
       next(error);

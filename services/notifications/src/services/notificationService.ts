@@ -4,6 +4,8 @@ import type { ProviderRegistry } from "../providers/index.js";
 import type { AuditLogStore } from "../store/auditLog.js";
 import { renderAlertContent } from "../templates.js";
 import type {
+  AutoDispatchInput,
+  AutoDispatchSummary,
   BroadcastInput,
   BroadcastRecipientResult,
   BroadcastSummary,
@@ -14,6 +16,7 @@ import type {
   SendNotificationInput,
 } from "../types.js";
 import { isValidRecipientForChannel, resolveHouseholdChannel } from "../validation.js";
+import { loadSampleHouseholdsForZones } from "./sampleDataset.js";
 
 export class NotificationService {
   private readonly config: AppConfig;
@@ -241,5 +244,121 @@ export class NotificationService {
 
   getHistory(query: HistoryQuery = {}) {
     return this.auditLog.query(query);
+  }
+
+  async autoDispatch(input: AutoDispatchInput): Promise<AutoDispatchSummary> {
+    const broadcastId = `auto-${crypto.randomUUID()}`;
+    const mode: "zone" | "rainfall_auto" = input.zone_id ? "zone" : "rainfall_auto";
+    let zones: string[] = [];
+
+    if (input.zone_id) {
+      zones = [input.zone_id.trim().toUpperCase()];
+    } else {
+      const response = await fetch(`${this.config.dataApiUrl}/api/v1/early-warning/rainfall`);
+      if (!response.ok) {
+        throw new Error(`No se pudo consultar estaciones de lluvia (HTTP ${response.status})`);
+      }
+      const payload = (await response.json()) as {
+        stations?: Array<{ alert_status?: string; zonas_cubiertas?: string[] }>;
+      };
+      const zoneSet = new Set<string>();
+      for (const st of payload.stations ?? []) {
+        const status = (st.alert_status ?? "").toLowerCase();
+        if (status === "warning" || status === "critical") {
+          for (const z of st.zonas_cubiertas ?? []) {
+            if (z.trim()) zoneSet.add(z.trim().toUpperCase());
+          }
+        }
+      }
+      zones = Array.from(zoneSet);
+    }
+
+    const smtpLive = !this.config.dryRun || this.config.smtp.alwaysSend;
+
+    if (zones.length === 0) {
+      return {
+        broadcast_id: broadcastId,
+        mode,
+        zones: [],
+        severity: input.severity,
+        smtp_live: smtpLive,
+        mailpit_ui_url: this.config.mailpitUiUrl,
+        total_households_in_scope: 0,
+        processed: 0,
+        sent: 0,
+        skipped_habeas_data: 0,
+        escalated_field_visit: 0,
+        failed: 0,
+      };
+    }
+
+    const allHouseholds = await loadSampleHouseholdsForZones(this.config.samplesDir, zones);
+    const batch = allHouseholds.slice(0, input.limit);
+
+    let sent = 0;
+    let skippedHabeasData = 0;
+    let escalatedFieldVisit = 0;
+    let failed = 0;
+
+    for (const hogar of batch) {
+      const allowOverride =
+        input.override_consent_for_critical && input.severity === "critica";
+
+      if (!hogar.acepta_notificaciones && !allowOverride) {
+        skippedHabeasData += 1;
+        continue;
+      }
+
+      const resolution = resolveHouseholdChannel(hogar.canal_contacto_preferido);
+      if (resolution.requiresFieldVisit) {
+        escalatedFieldVisit += 1;
+        continue;
+      }
+
+      const hazardLabel = input.hazard_type || hogar.tipo_amenaza || "amenaza";
+      const subject =
+        input.subject ||
+        `[GeoWarn ${input.severity.toUpperCase()}] Alerta preventiva · Zona ${hogar.id_zona}`;
+      const baseMessage =
+        input.message ||
+        `Aviso preventivo GeoWarn para la zona ${hogar.id_zona} (${hazardLabel}). Mantén la calma, ten listos tus documentos y medicamentos esenciales, y sigue las indicaciones de Gestión del Riesgo.`;
+      const fullMessage = `${baseMessage}\n\n---\nHogar: ${hogar.id_hogar} | Zona: ${hogar.id_zona} | Canal preferido: ${hogar.canal_contacto_preferido} (enrutado a Mailpit para demostración)`;
+
+      const record = await this.sendSingle({
+        channel: "email",
+        recipient: hogar.mock_email,
+        subject,
+        message: fullMessage,
+        severity: input.severity,
+        metadata: {
+          id_hogar: hogar.id_hogar,
+          id_zona: hogar.id_zona,
+          tipo_amenaza: hazardLabel,
+          original_channel: hogar.canal_contacto_preferido,
+          broadcast_id: broadcastId,
+        },
+      });
+
+      if (record.status === "sent" || record.status === "simulated") {
+        sent += 1;
+      } else {
+        failed += 1;
+      }
+    }
+
+    return {
+      broadcast_id: broadcastId,
+      mode,
+      zones,
+      severity: input.severity,
+      smtp_live: smtpLive,
+      mailpit_ui_url: this.config.mailpitUiUrl,
+      total_households_in_scope: allHouseholds.length,
+      processed: batch.length,
+      sent,
+      skipped_habeas_data: skippedHabeasData,
+      escalated_field_visit: escalatedFieldVisit,
+      failed,
+    };
   }
 }
