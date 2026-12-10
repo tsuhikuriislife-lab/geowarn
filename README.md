@@ -27,7 +27,7 @@ Para el diseño detallado, diagramas y decisiones técnicas, consulta:
 | Entregable | Dónde está |
 | :--- | :--- |
 | 1. Prototipo | Este repositorio; ver [Inicio rápido](#inicio-rápido--quick-start) |
-| 2. Modelo de riesgo | [docs/modelo-y-plan.md](docs/modelo-y-plan.md) y `entregables/resultados_riesgo.csv` |
+| 2. Modelo de riesgo | `entregables/Modelo_de_riesgo_GeoWarn.pdf` (igual a [docs/modelo-y-plan.md](docs/modelo-y-plan.md)) y `entregables/resultados_riesgo.csv` |
 | 3. Plan por zona | Pestaña «Plan» y `entregables/plan_prevencion.csv` |
 | 4. Integración | `entregables/Documento_de_integracion_GeoWarn.pdf` (y `.docx`) |
 

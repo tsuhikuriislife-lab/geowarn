@@ -27,7 +27,7 @@ MATERIALES_FRAGILES = {"Materiales recuperados", "Madera", "Bahareque"}
 AMENAZA_CON_OBRA = {"alta": "media", "media": "baja", "baja": "baja"}
 
 OBRAS = {
-    "inundacion": "limpiar y canalizar el cauce, y reforzar las viviendas",
+    "inundacion": "limpiar el cauce y reforzar las viviendas",
     "deslizamiento": "construir muros de contención y drenajes, y reforzar las viviendas",
     "incendio_forestal": "abrir una franja cortafuego, limpiar la vegetación y reforzar las viviendas",
 }
@@ -52,8 +52,9 @@ CONSEJOS = {
 
 SUPUESTOS = [
     "Reubicar deja la exposición en cero.",
-    "Mitigar baja un nivel la amenaza del sitio, deja la vivienda en buen estado y con "
-    "alcantarillado; en laderas añade muro de contención.",
+    "Mitigar deja la vivienda en buen estado y con alcantarillado. En laderas (con muro de "
+    "contención) e incendio también baja un nivel la amenaza del sitio.",
+    "En inundación, limpiar el cauce no baja la amenaza: solo bajaría al canalizarlo.",
     "Vigilar y comunicar no bajan el puntaje: evitan que el riesgo crezca.",
 ]
 
@@ -110,18 +111,20 @@ def build_property_plan(
         medida, motivo = choose_measure(prop)
         score: float | None = prop["indice_riesgo"]
         level = prop["nivel_riesgo"]
-        without_works: str | None = None
+        with_channel: str | None = None  # nivel si además se canaliza el cauce
         if medida == "reubicar":
             score, level = None, "sin_exposicion"
         elif medida == "mitigar":
             improved = {
                 **prop,
-                "nivel_amenaza": AMENAZA_CON_OBRA.get(prop["nivel_amenaza"], prop["nivel_amenaza"]),
                 "estado_estructural": "Bueno",
                 "tiene_alcantarillado": True,
             }
+            lower_hazard = AMENAZA_CON_OBRA.get(prop["nivel_amenaza"], prop["nivel_amenaza"])
             if prop["tipo_amenaza"] == "deslizamiento":
                 improved["tiene_muro_contencion"] = True
+            if prop["tipo_amenaza"] != "inundacion":
+                improved["nivel_amenaza"] = lower_hazard
             context = (
                 households.get(prop["id_inmueble"]),
                 zone_scores.get(prop["id_zona"], 0.0),
@@ -129,9 +132,8 @@ def build_property_plan(
             )
             after = score_property(improved, *context)
             score, level = after["indice_riesgo"], after["nivel_riesgo"]
-            if prop["tipo_amenaza"] == "inundacion":  # sin canalizar, la amenaza no baja
-                improved["nivel_amenaza"] = prop["nivel_amenaza"]
-                without_works = score_property(improved, *context)["nivel_riesgo"]
+            improved["nivel_amenaza"] = lower_hazard
+            with_channel = score_property(improved, *context)["nivel_riesgo"]
         plan.append(
             {
                 **prop,
@@ -140,7 +142,7 @@ def build_property_plan(
                 "motivo_medida": motivo,
                 "indice_despues": score,
                 "nivel_despues": level,
-                "nivel_sin_obra": without_works or level,
+                "nivel_canalizado": with_channel or level,
             }
         )
     return plan
@@ -172,6 +174,16 @@ def _lower_level(prop: dict[str, Any]) -> bool:
     return prop["nivel_despues"] != prop["nivel_riesgo"]
 
 
+def _reduction(props: list[dict[str, Any]], key: str) -> dict[str, int]:
+    """Efecto del plan si `key` es el nivel que tendría cada inmueble."""
+    lowered = [p for p in props if p[key] != p["nivel_riesgo"]]
+    return {
+        "criticos_despues": sum(p[key] == "critico" for p in props),
+        "inmuebles_que_bajan": len(lowered),
+        "personas_que_bajan": sum(p["num_personas"] for p in lowered),
+    }
+
+
 def build_prevention_plan(
     dataset: CleanedDataset, plan: list[dict[str, Any]]
 ) -> dict[str, Any]:
@@ -186,17 +198,22 @@ def build_prevention_plan(
         tipo = meta.get("tipo_amenaza") or props[0]["tipo_amenaza"]
         critical = [p for p in props if p["nivel_riesgo"] == "critico"]
         urgent = [p for p in props if p["nivel_riesgo"] in {"critico", "alto"}]
-        counts = Counter(p["medida"] for p in (urgent or props))
+        counts = Counter(p["medida"] for p in props)
         main = max(MEDIDAS, key=lambda m: (counts[m], -MEDIDAS.index(m)))
         measures = _by_measure(props)
         level = classify_zone(Counter(p["nivel_riesgo"] for p in props))
         vulnerable = _vulnerable(critical)
         reason = (
-            f"{len(critical)} de {len(props)} viviendas son críticas y {len(urgent)} son "
-            "críticas o altas."
+            f"Viviendas críticas: {len(critical)} de {len(props)}; críticas o altas: {len(urgent)}."
         )
+        obra = OBRAS.get(tipo, "hacer obras") if measures["mitigar"]["inmuebles"] else ""
         if main == "mitigar":
-            reason += f" Conviene {OBRAS.get(tipo, 'hacer obras')}."
+            reason += f" Conviene {obra}."
+        elif obra:
+            reason += (
+                f" A la mayoría le basta con estar informada; en las {measures['mitigar']['inmuebles']} "
+                f"a mitigar conviene {obra}."
+            )
         if measures["reubicar"]["inmuebles"]:
             reason += (
                 f" En {measures['reubicar']['inmuebles']} reforzar no basta y se propone reubicar."
@@ -211,6 +228,7 @@ def build_prevention_plan(
                 "inmuebles": len(props),
                 "personas": sum(p["num_personas"] for p in props),
                 "medida_principal": main,
+                "obra": obra,
                 "medidas": measures,
                 "justificacion": reason,
                 "antes": _by_level(props, "nivel_riesgo"),
@@ -219,6 +237,7 @@ def build_prevention_plan(
                     "sin_exposicion": sum(p["nivel_despues"] == "sin_exposicion" for p in props),
                 },
                 "criticos_que_bajan": sum(_lower_level(p) for p in critical),
+                **_reduction(props, "nivel_despues"),
                 "vulnerables_en_critico": sum(vulnerable.values()),
                 "costos": zone_costs(dataset, zone_id, props),
             }
@@ -236,14 +255,12 @@ def build_prevention_plan(
         zone["orden"] = order
 
     critical = [p for p in plan if p["nivel_riesgo"] == "critico"]
-    lowered = [p for p in plan if _lower_level(p)]
     return {
         "supuestos": SUPUESTOS,
         "meta": {
             "criticos_antes": len(critical),
-            "criticos_despues": sum(p["nivel_despues"] == "critico" for p in plan),
-            "inmuebles_que_bajan": len(lowered),
-            "personas_que_bajan": sum(p["num_personas"] for p in lowered),
+            **_reduction(plan, "nivel_despues"),
+            "con_canalizacion": _reduction(plan, "nivel_canalizado"),
             "personas_en_critico": sum(p["num_personas"] for p in critical),
             "vulnerables_en_critico": _vulnerable(critical),
             "antes": _by_level(plan, "nivel_riesgo"),
@@ -253,7 +270,7 @@ def build_prevention_plan(
             },
         },
         "medidas": _by_measure(plan),
-        "costos": total_costs(zones, plan),
+        "costos": total_costs(zones),
         "zonas": zones,
     }
 

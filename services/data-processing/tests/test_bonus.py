@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import csv
+import json
+from pathlib import Path
+
 import pytest
 
 from tests.test_api import STAFF, _make_client
@@ -49,3 +53,20 @@ def test_new_constructions_are_marked() -> None:
     new = [f for f in body["features"] if f["properties"]["construccion"] == "nueva"]
     assert len(new) == 41
     assert sum(f["properties"]["sin_visita_tecnica"] for f in new) == 30
+
+
+def test_published_files_match_the_plan() -> None:
+    """El archivo del jurado, el respaldo de la app y la API dan los mismos números."""
+    repo = Path(__file__).resolve().parents[3]
+    with _make_client() as client:
+        plan = client.get("/api/v1/prevention-plan").json()
+    backup = json.loads((repo / "frontend/public/data/respaldo.json").read_text(encoding="utf-8"))
+    assert backup["plan"] == plan
+    with (repo / "entregables/plan_prevencion.csv").open(encoding="utf-8-sig", newline="") as fh:
+        *zones, total = csv.DictReader(fh)
+    assert len(zones) == 14 and total["id_zona"] == "TOTAL"
+    for key in ("criticos_antes", "criticos_despues", "inmuebles_que_bajan", "personas_que_bajan"):
+        assert int(total[key]) == plan["meta"][key] == sum(int(z[key]) for z in zones)
+    assert int(total["costo_plan_cop"]) == plan["costos"]["plan"]
+    doc = (repo / "docs/modelo-y-plan.md").read_text(encoding="utf-8")
+    assert "**313 inmuebles, 1.623 personas** | $30.624 millones" in doc

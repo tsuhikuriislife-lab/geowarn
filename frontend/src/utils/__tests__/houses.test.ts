@@ -35,7 +35,7 @@ describe('houses', () => {
   it('public backup covers the 14 zones without individual homes', () => {
     const { plan } = JSON.parse(rawBackup) as { plan: PreventionPlan };
     expect(plan.zonas).toHaveLength(14);
-    expect(plan.meta).toMatchObject({ criticos_antes: 78, criticos_despues: 0 });
+    expect(plan.meta).toMatchObject({ criticos_antes: 78, criticos_despues: 2 });
     expect(rawBackup).not.toMatch(/INM-|sisben|telefono/i);
   });
 });

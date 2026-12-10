@@ -58,12 +58,9 @@ def zone_costs(dataset: CleanedDataset, zone_id: str, props: list[dict[str, Any]
     }
 
 
-def total_costs(zones: list[dict[str, Any]], plan: list[dict[str, Any]]) -> dict[str, Any]:
+def total_costs(zones: list[dict[str, Any]]) -> dict[str, Any]:
     keys = ("plan", "canalizacion", "casas_a_intervenir", "reubicar_todo")
     return {
         **{key: sum(z["costos"][key] for z in zones) for key in keys},
-        "criticos_sin_canalizar": sum(
-            p["nivel_sin_obra"] == "critico" for p in plan
-        ),
         "supuestos": SUPUESTOS_COSTO,
     }

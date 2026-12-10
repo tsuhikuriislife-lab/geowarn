@@ -19,7 +19,14 @@ def test_plan_covers_every_property_and_meets_goal() -> None:
     assert counts == {"reubicar": 34, "mitigar": 559, "vigilar": 53, "comunicar": 264}
     assert sum(v["personas"] for v in body["medidas"].values()) == 4560
     assert body["meta"]["criticos_antes"] == 78
-    assert body["meta"]["criticos_despues"] == 0
+    meta = body["meta"]
+    assert (meta["criticos_despues"], meta["inmuebles_que_bajan"], meta["personas_que_bajan"]) == (2, 313, 1623)
+    assert meta["con_canalizacion"] == {
+        "criticos_despues": 0, "inmuebles_que_bajan": 425, "personas_que_bajan": 2250,
+    }
+    for key in ("criticos_despues", "inmuebles_que_bajan", "personas_que_bajan"):
+        assert meta[key] == sum(z[key] for z in body["zonas"])
+    assert Counter(z["medida_principal"] for z in body["zonas"]) == {"mitigar": 12, "comunicar": 2}
     assert [z["orden"] for z in body["zonas"]] == list(range(1, 15))
     assert Counter(z["nivel_zona"] for z in body["zonas"]) == {"critico": 4, "alto": 6, "medio": 4}
     assert all(z["justificacion"] for z in body["zonas"])

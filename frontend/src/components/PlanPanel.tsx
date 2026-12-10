@@ -41,7 +41,7 @@ export function PlanPanel({ plan, onSelectZone, houses, onSelectHouse }: PlanPan
           <b className="goal-after">{meta.criticos_despues}</b>
         </div>
         <small>
-          Si se ejecuta el plan con todas sus obras, {n(meta.inmuebles_que_bajan)} casas y {n(meta.personas_que_bajan)} personas
+          Si se ejecuta el plan, {n(meta.inmuebles_que_bajan)} casas y {n(meta.personas_que_bajan)} personas
           bajarían de nivel.
         </small>
       </div>
@@ -68,7 +68,7 @@ export function PlanPanel({ plan, onSelectZone, houses, onSelectHouse }: PlanPan
       <div className="zone-list-head"><strong>¿Cuánto costaría?</strong></div>
       <div className="cost-card">
         <div className="cost-row is-best">
-          <span>El plan: mitigar y reubicar<small>Quedarían {costos.criticos_sin_canalizar} casas críticas</small></span>
+          <span>El plan: mitigar y reubicar<small>Quedarían {meta.criticos_despues} casas críticas</small></span>
           <b>{money(costos.plan)}</b>
         </div>
         <div className="cost-row">
@@ -76,7 +76,7 @@ export function PlanPanel({ plan, onSelectZone, houses, onSelectHouse }: PlanPan
           <b>{money(costos.reubicar_todo)}</b>
         </div>
         <div className="cost-row">
-          <span>Extra: canalizar los cauces<small>Bajaría las críticas del plan a {meta.criticos_despues}</small></span>
+          <span>Extra: canalizar los cauces<small>Con el plan, quedarían {meta.con_canalizacion.criticos_despues} casas críticas</small></span>
           <b>+ {money(costos.canalizacion)}</b>
         </div>
         <details>
@@ -155,7 +155,7 @@ export function PlanPanel({ plan, onSelectZone, houses, onSelectHouse }: PlanPan
                 <li><span>💰 Costo del plan</span><span>{money(z.costos.plan)}</span></li>
                 <li><span>Reubicar las mismas {z.costos.casas_a_intervenir} casas</span><span>{money(z.costos.reubicar_todo)}</span></li>
                 {z.costos.canalizacion > 0 && (
-                  <li><span>Extra para llegar a esa meta: canalizar</span><span>+ {money(z.costos.canalizacion)}</span></li>
+                  <li><span>Extra: canalizar el cauce</span><span>+ {money(z.costos.canalizacion)}</span></li>
                 )}
               </ul>
               <button type="button" className="btn-sm" onClick={() => onSelectZone(z.id_zona)}>

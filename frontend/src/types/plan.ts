@@ -33,6 +33,7 @@ export interface ZonePlan {
   inmuebles: number;
   personas: number;
   medida_principal: Measure;
+  obra: string;
   medidas: MeasureCounts;
   justificacion: string;
   antes: LevelCounts;
@@ -49,6 +50,7 @@ export interface PreventionPlan {
     criticos_despues: number;
     inmuebles_que_bajan: number;
     personas_que_bajan: number;
+    con_canalizacion: { criticos_despues: number; inmuebles_que_bajan: number; personas_que_bajan: number };
     personas_en_critico: number;
     vulnerables_en_critico: {
       menores_5: number;
@@ -59,7 +61,7 @@ export interface PreventionPlan {
     despues: LevelCounts & { sin_exposicion: number };
   };
   medidas: MeasureCounts;
-  costos: PlanCosts & { criticos_sin_canalizar: number; supuestos: string[] };
+  costos: PlanCosts & { supuestos: string[] };
   zonas: ZonePlan[];
 }
 
