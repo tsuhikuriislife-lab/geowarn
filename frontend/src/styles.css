@@ -758,6 +758,31 @@ button:disabled {
   padding: 5px 8px;
 }
 
+.inline-error {
+  font-size: 11px;
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.error-card {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.08);
+}
+
+.error-card .card-title {
+  color: #fca5a5;
+}
+
+.error-card-text {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+}
+
 .rainfall-list {
   display: flex;
   flex-direction: column;

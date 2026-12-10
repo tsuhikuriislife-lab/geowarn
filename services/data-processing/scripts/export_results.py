@@ -19,7 +19,7 @@ sys.path.insert(0, str(SERVICE_DIR))
 
 from app.cleaning import run_cleaning_pipeline  # noqa: E402
 from app.prevention_plan import MEDIDAS, build_prevention_plan, build_property_plan  # noqa: E402
-from app.risk_analysis import build_rainfall_summary, enrich_properties_with_risk  # noqa: E402
+from app.risk_analysis import enrich_properties_with_risk  # noqa: E402
 
 dataset = run_cleaning_pipeline(REPO_DIR / "sample_datos_reto_prevencion (1)")
 properties = build_property_plan(dataset, enrich_properties_with_risk(dataset))
@@ -50,19 +50,9 @@ with (out / "plan_prevencion.csv").open("w", encoding="utf-8", newline="") as fh
             + [z["antes"]["critico"], z["despues"]["critico"], z["justificacion"]]
         )
 
-rain = build_rainfall_summary(dataset)
-stations = [
-    s.model_dump(
-        include={
-            "id_estacion", "nombre", "zonas_cubiertas", "max_lluvia_mm_h",
-            "umbral_alerta_mm_h", "alert_status",
-        }
-    )
-    for s in rain.stations
-]
 target = REPO_DIR / "frontend/public/data/respaldo.json"
 target.write_text(
-    json.dumps({"plan": plan, "stations": stations}, ensure_ascii=False, separators=(",", ":")),
+    json.dumps({"plan": plan}, ensure_ascii=False, separators=(",", ":")),
     encoding="utf-8",
 )
 print(f"{len(properties)} inmuebles y {len(plan['zonas'])} zonas exportados")

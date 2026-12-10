@@ -148,8 +148,6 @@ function buildPopupHtml(feature: HazardFeature, index: number, zoneRisk?: ZoneRi
     rows.push(['Umbral lluvia', `${p.umbral_lluvia_mm_h} mm/h`]);
   }
   if (p.risk_score !== undefined) rows.push(['Risk Score', `${p.risk_score}/100`]);
-  if (p.grupo_sisben) rows.push(['SISBEN', String(p.grupo_sisben)]);
-  if (p.num_personas !== undefined) rows.push(['Personas', String(p.num_personas)]);
 
   const rowsHtml = rows
     .map(

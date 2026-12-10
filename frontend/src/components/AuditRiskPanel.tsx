@@ -56,6 +56,7 @@ export function AuditRiskPanel({ geoJson, plan }: AuditRiskPanelProps) {
   const [riskSummary, setRiskSummary] = useState<RiskSummary | null>(null);
   const [rainfall, setRainfall] = useState<RainfallWarning | null>(null);
   const [loading, setLoading] = useState(false);
+  const [dataError, setDataError] = useState<string | null>(null);
 
   // AI & Notifications interactive state
   const [selectedZoneId, setSelectedZoneId] = useState('ZI-01');
@@ -65,6 +66,9 @@ export function AuditRiskPanel({ geoJson, plan }: AuditRiskPanelProps) {
   const [aiBrief, setAiBrief] = useState<AiRiskBriefResponse | null>(null);
   const [craftedAlert, setCraftedAlert] = useState<AiCraftAlertResponse | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [notifyBusy, setNotifyBusy] = useState(false);
+  const [notifyError, setNotifyError] = useState<string | null>(null);
   const [dispatchLog, setDispatchLog] = useState<NotificationRecord[]>([]);
 
   const uniqueZones = Array.from(
@@ -85,17 +89,33 @@ export function AuditRiskPanel({ geoJson, plan }: AuditRiskPanelProps) {
 
   const loadAll = useCallback(async () => {
     setLoading(true);
+    setDataError(null);
     try {
-      const [h, q, r, rain] = await Promise.all([
+      const [h, qRes, rRes, rainRes] = await Promise.all([
         checkAllServicesHealth(),
-        fetchDataQuality(),
-        fetchRiskSummary(),
-        fetchRainfallWarning(),
+        fetchDataQuality().then(
+          (value) => ({ ok: true as const, value }),
+          () => ({ ok: false as const })
+        ),
+        fetchRiskSummary().then(
+          (value) => ({ ok: true as const, value }),
+          () => ({ ok: false as const })
+        ),
+        fetchRainfallWarning().then(
+          (value) => ({ ok: true as const, value }),
+          () => ({ ok: false as const })
+        ),
       ]);
       setHealth(h);
-      setQuality(q);
-      setRiskSummary(r);
-      setRainfall(rain);
+      setQuality(qRes.ok ? qRes.value : null);
+      setRiskSummary(rRes.ok ? rRes.value : null);
+      setRainfall(rainRes.ok ? rainRes.value : null);
+
+      if (!qRes.ok || !rRes.ok || !rainRes.ok) {
+        setDataError(
+          'No se pudo obtener la información del servidor. Verifica que el backend esté en ejecución e intenta recargar.'
+        );
+      }
     } finally {
       setLoading(false);
     }
@@ -114,6 +134,7 @@ export function AuditRiskPanel({ geoJson, plan }: AuditRiskPanelProps) {
     };
     const zonePlan = plan?.zonas.find((z) => z.id_zona === zone.id_zona);
     setAiBusy(true);
+    setAiError(null);
     try {
       const [brief, alert] = await Promise.all([
         requestAiRiskBrief({
@@ -134,6 +155,12 @@ export function AuditRiskPanel({ geoJson, plan }: AuditRiskPanelProps) {
       ]);
       setAiBrief(brief);
       setCraftedAlert(alert);
+    } catch {
+      setAiBrief(null);
+      setCraftedAlert(null);
+      setAiError(
+        'No se pudo obtener la alerta del servicio de IA (QVAC Psy). Verifica que el backend esté encendido.'
+      );
     } finally {
       setAiBusy(false);
     }
@@ -143,15 +170,25 @@ export function AuditRiskPanel({ geoJson, plan }: AuditRiskPanelProps) {
     const message =
       craftedAlert?.message ||
       `[GeoWarn] Alerta preventiva en zona ${selectedZoneId}. Siga las recomendaciones de Gestión del Riesgo.`;
-    const res = await sendNotification({
-      channel,
-      recipient,
-      severity: 'alta',
-      message,
-      subject: `GeoWarn Alerta Preventiva · ${selectedZoneId}`,
-      metadata: { id_zona: selectedZoneId },
-    });
-    setDispatchLog((prev) => [res.record, ...prev].slice(0, 6));
+    setNotifyBusy(true);
+    setNotifyError(null);
+    try {
+      const res = await sendNotification({
+        channel,
+        recipient,
+        severity: 'alta',
+        message,
+        subject: `GeoWarn Alerta Preventiva · ${selectedZoneId}`,
+        metadata: { id_zona: selectedZoneId },
+      });
+      setDispatchLog((prev) => [res.record, ...prev].slice(0, 6));
+    } catch {
+      setNotifyError(
+        'No se pudo despachar la alerta. Verifica que el servicio de notificaciones esté encendido.'
+      );
+    } finally {
+      setNotifyBusy(false);
+    }
   };
 
   const totalProps = riskSummary?.total_properties ?? 0;
@@ -159,6 +196,29 @@ export function AuditRiskPanel({ geoJson, plan }: AuditRiskPanelProps) {
 
   return (
     <div className="audit-pane">
+      {dataError && (
+        <section className="audit-card error-card" role="alert">
+          <div className="card-header">
+            <div className="card-title">
+              <AlertTriangle size={15} />
+              <span>Sin conexión con el servidor</span>
+            </div>
+          </div>
+          <p className="error-card-text">{dataError}</p>
+          <div className="button-row">
+            <button
+              type="button"
+              className="btn-sm btn-primary"
+              onClick={loadAll}
+              disabled={loading}
+            >
+              <RefreshCw size={13} className={loading ? 'spin' : ''} />
+              <span>{loading ? 'Recargando…' : 'Recargar'}</span>
+            </button>
+          </div>
+        </section>
+      )}
+
       {/* 1. Métricas de Prioridades de Inmuebles */}
       {riskSummary && dist && (
         <section className="audit-card">
@@ -266,9 +326,7 @@ export function AuditRiskPanel({ geoJson, plan }: AuditRiskPanelProps) {
               <Layers size={15} />
               <span>Inmuebles por Tipo de Riesgo</span>
             </div>
-            <span className={`source-tag tag-${riskSummary.source}`}>
-              {riskSummary.source === 'live' ? 'En vivo' : 'Datos guardados'}
-            </span>
+            <span className="source-tag tag-live">En vivo</span>
           </div>
 
           <div className="hazard-breakdown-list">
@@ -378,9 +436,7 @@ export function AuditRiskPanel({ geoJson, plan }: AuditRiskPanelProps) {
               <CloudRain size={15} />
               <span>Estaciones de Lluvia (Alerta Temprana)</span>
             </div>
-            <span className={`source-tag tag-${rainfall.source}`}>
-              {rainfall.source === 'live' ? 'En vivo' : 'Datos guardados'}
-            </span>
+            <span className="source-tag tag-live">En vivo</span>
           </div>
           <div className="rainfall-list">
             {rainfall.stations.map((st) => (
@@ -411,9 +467,7 @@ export function AuditRiskPanel({ geoJson, plan }: AuditRiskPanelProps) {
               <ShieldAlert size={15} />
               <span>Auditoría de Calidad de Datos (PySpark ETL)</span>
             </div>
-            <span className={`source-tag tag-${quality.source}`}>
-              {quality.source === 'live' ? 'En vivo' : 'Datos guardados'}
-            </span>
+            <span className="source-tag tag-live">En vivo</span>
           </div>
           <div className="stat-grid">
             <div className="stat-box">
@@ -518,11 +572,19 @@ export function AuditRiskPanel({ geoJson, plan }: AuditRiskPanelProps) {
             <BrainCircuit size={13} />
             <span>{aiBusy ? 'Generando…' : 'Generar Alerta QVAC Psy'}</span>
           </button>
-          <button type="button" className="btn-sm" onClick={handleSendAlert}>
+          <button
+            type="button"
+            className="btn-sm"
+            onClick={handleSendAlert}
+            disabled={notifyBusy}
+          >
             <Send size={13} />
-            <span>Despachar Alerta</span>
+            <span>{notifyBusy ? 'Enviando…' : 'Despachar Alerta'}</span>
           </button>
         </div>
+
+        {aiError && <div className="inline-error">{aiError}</div>}
+        {notifyError && <div className="inline-error">{notifyError}</div>}
 
         {aiBrief && (
           <div className="ai-result">

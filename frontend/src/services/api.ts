@@ -49,83 +49,6 @@ async function fetchJson<T>(url: string, init?: RequestInit, timeoutMs = 2500): 
   }
 }
 
-export const FALLBACK_DATA_QUALITY: DataQualityReport = {
-  source: 'fallback',
-  total_properties_raw: 915,
-  total_properties_cleaned: 910,
-  anomalies: {
-    duplicate_rows: 5,
-    inverted_coordinates: 3,
-    uppercase_barrios: 6,
-    missing_estado_estructural: 22,
-    missing_material_predominante: 15,
-    new_builds_2026: 41,
-  },
-};
-
-export const FALLBACK_RISK_SUMMARY: RiskSummary = {
-  source: 'fallback',
-  total_properties: 910,
-  total_households: 1220,
-  total_people: 4560,
-  average_risk_score: 59.28,
-  risk_distribution: {
-    critico: 78,
-    alto: 515,
-    medio: 305,
-    bajo: 12,
-  },
-  high_risk_properties: 593,
-  medium_risk_properties: 305,
-  low_risk_properties: 12,
-  by_hazard_type: [
-    {
-      tipo_amenaza: 'inundacion',
-      inmuebles: 480,
-      personas: 2498,
-      zonas: 7,
-      distribucion_riesgo: { critico: 42, alto: 278, medio: 153, bajo: 7 },
-    },
-    {
-      tipo_amenaza: 'deslizamiento',
-      inmuebles: 340,
-      personas: 1632,
-      zonas: 5,
-      distribucion_riesgo: { critico: 34, alto: 203, medio: 101, bajo: 2 },
-    },
-    {
-      tipo_amenaza: 'incendio_forestal',
-      inmuebles: 90,
-      personas: 430,
-      zonas: 2,
-      distribucion_riesgo: { critico: 2, alto: 34, medio: 51, bajo: 3 },
-    },
-  ],
-  vulnerable_populations: {
-    menores_5: 865,
-    adultos_mayores: 431,
-    personas_discapacidad: 85,
-    sisben_a_households: 373,
-    informal_properties: 380,
-  },
-  top_zones: [],
-};
-
-let backup: Promise<{ plan: PreventionPlan; stations: Array<Record<string, unknown>> }> | null = null;
-
-/** Totales reales exportados del backend, para cuando está apagado. */
-function fetchBackup() {
-  backup ??= fetchJson<{ plan: PreventionPlan; stations: Array<Record<string, unknown>> }>(
-    '/data/respaldo.json',
-    undefined,
-    10000
-  ).catch((error) => {
-    backup = null;
-    throw error;
-  });
-  return backup;
-}
-
 export async function checkAllServicesHealth(): Promise<ServiceHealth[]> {
   const targets = [
     { name: 'Data Processing (PySpark)', url: API_CONFIG.dataUrl },
@@ -149,7 +72,7 @@ export async function checkAllServicesHealth(): Promise<ServiceHealth[]> {
           name: target.name,
           url: target.url,
           online: false,
-          statusText: 'offline (sample preview)',
+          statusText: 'sin conexión',
         };
       }
     })
@@ -157,151 +80,186 @@ export async function checkAllServicesHealth(): Promise<ServiceHealth[]> {
 }
 
 export async function fetchDataQuality(): Promise<DataQualityReport> {
-  try {
-    const raw = await fetchJson<Record<string, unknown>>(
-      `${API_CONFIG.dataUrl}/api/v1/audit/data-quality`
-    );
-    const anomalies = (raw.anomalies as Record<string, number> | undefined) ?? {};
-    return {
-      source: 'live',
-      total_properties_raw: Number(raw.total_raw_records ?? raw.total_properties_raw ?? 915),
-      total_properties_cleaned: Number(
-        raw.total_cleaned_records ?? raw.total_properties_cleaned ?? 910
+  const raw = await fetchJson<Record<string, unknown>>(
+    `${API_CONFIG.dataUrl}/api/v1/audit/data-quality`
+  );
+  const anomalies = (raw.anomalies as Record<string, number> | undefined) ?? {};
+  return {
+    source: 'live',
+    total_properties_raw: Number(raw.total_raw_records ?? raw.total_properties_raw ?? 0),
+    total_properties_cleaned: Number(
+      raw.total_cleaned_records ?? raw.total_properties_cleaned ?? 0
+    ),
+    anomalies: {
+      duplicate_rows: Number(anomalies.duplicate_rows_removed ?? anomalies.duplicate_rows ?? 0),
+      inverted_coordinates: Number(
+        anomalies.swapped_coordinates_fixed ?? anomalies.inverted_coordinates ?? 0
       ),
-      anomalies: {
-        duplicate_rows: Number(
-          anomalies.duplicate_rows_removed ?? anomalies.duplicate_rows ?? 5
-        ),
-        inverted_coordinates: Number(
-          anomalies.swapped_coordinates_fixed ?? anomalies.inverted_coordinates ?? 3
-        ),
-        uppercase_barrios: Number(
-          anomalies.uppercase_barrios_normalized ?? anomalies.uppercase_barrios ?? 6
-        ),
-        missing_estado_estructural: Number(anomalies.missing_estado_estructural ?? 22),
-        missing_material_predominante: Number(anomalies.missing_material_predominante ?? 15),
-        new_builds_2026: Number(
-          anomalies.new_constructions_2026 ?? anomalies.new_builds_2026 ?? 41
-        ),
-      },
-    };
-  } catch {
-    return FALLBACK_DATA_QUALITY;
-  }
+      uppercase_barrios: Number(
+        anomalies.uppercase_barrios_normalized ?? anomalies.uppercase_barrios ?? 0
+      ),
+      missing_estado_estructural: Number(anomalies.missing_estado_estructural ?? 0),
+      missing_material_predominante: Number(anomalies.missing_material_predominante ?? 0),
+      new_builds_2026: Number(anomalies.new_constructions_2026 ?? anomalies.new_builds_2026 ?? 0),
+    },
+  };
 }
 
 export async function fetchRiskSummary(): Promise<RiskSummary> {
-  try {
-    const raw = await fetchJson<Record<string, unknown>>(
-      `${API_CONFIG.dataUrl}/api/v1/audit/risk-summary`
-    );
-    const summary = (raw.summary as Record<string, unknown> | undefined) ?? raw;
-    const dist =
-      (raw.overall_distribution as Record<string, number> | undefined) ??
-      (summary.risk_distribution as Record<string, number> | undefined) ??
-      {};
-    const vp = (raw.vulnerable_populations as Record<string, number> | undefined) ?? {};
+  const raw = await fetchJson<Record<string, unknown>>(
+    `${API_CONFIG.dataUrl}/api/v1/audit/risk-summary`
+  );
+  const summary = (raw.summary as Record<string, unknown> | undefined) ?? raw;
+  const dist =
+    (raw.overall_distribution as Record<string, number> | undefined) ??
+    (summary.risk_distribution as Record<string, number> | undefined) ??
+    {};
+  const vp = (raw.vulnerable_populations as Record<string, number> | undefined) ?? {};
 
-    const riskDistribution = {
-      critico: Number(dist.critico ?? FALLBACK_RISK_SUMMARY.risk_distribution.critico),
-      alto: Number(dist.alto ?? FALLBACK_RISK_SUMMARY.risk_distribution.alto),
-      medio: Number(dist.medio ?? FALLBACK_RISK_SUMMARY.risk_distribution.medio),
-      bajo: Number(dist.bajo ?? FALLBACK_RISK_SUMMARY.risk_distribution.bajo),
+  const riskDistribution = {
+    critico: Number(dist.critico ?? 0),
+    alto: Number(dist.alto ?? 0),
+    medio: Number(dist.medio ?? 0),
+    bajo: Number(dist.bajo ?? 0),
+  };
+  const highCount = riskDistribution.critico + riskDistribution.alto;
+
+  const rawZones = Array.isArray(raw.by_zone)
+    ? (raw.by_zone as Array<Record<string, unknown>>)
+    : [];
+
+  const hazardMap = new Map<string, RiskSummary['by_hazard_type'][number]>();
+  for (const z of rawZones) {
+    const tipo = String(z.tipo_amenaza ?? 'otro');
+    const existing = hazardMap.get(tipo) ?? {
+      tipo_amenaza: tipo,
+      inmuebles: 0,
+      personas: 0,
+      zonas: 0,
+      distribucion_riesgo: { critico: 0, alto: 0, medio: 0, bajo: 0 },
     };
-    const highCount = riskDistribution.critico + riskDistribution.alto;
-
-    const rawZones = Array.isArray(raw.by_zone)
-      ? (raw.by_zone as Array<Record<string, unknown>>)
-      : [];
-
-    const hazardMap = new Map<string, RiskSummary['by_hazard_type'][number]>();
-    for (const z of rawZones) {
-      const tipo = String(z.tipo_amenaza ?? 'otro');
-      const existing = hazardMap.get(tipo) ?? {
-        tipo_amenaza: tipo,
-        inmuebles: 0,
-        personas: 0,
-        zonas: 0,
-        distribucion_riesgo: { critico: 0, alto: 0, medio: 0, bajo: 0 },
-      };
-      const zd = (z.distribucion_riesgo as Record<string, number> | undefined) ?? {};
-      existing.inmuebles += Number(z.inmuebles ?? z.properties_count ?? 0);
-      existing.personas += Number(z.personas ?? 0);
-      existing.zonas += 1;
-      existing.distribucion_riesgo.critico += Number(zd.critico ?? 0);
-      existing.distribucion_riesgo.alto += Number(zd.alto ?? 0);
-      existing.distribucion_riesgo.medio += Number(zd.medio ?? 0);
-      existing.distribucion_riesgo.bajo += Number(zd.bajo ?? 0);
-      hazardMap.set(tipo, existing);
-    }
-
-    const byHazardType =
-      hazardMap.size > 0
-        ? Array.from(hazardMap.values()).sort((a, b) => b.inmuebles - a.inmuebles)
-        : FALLBACK_RISK_SUMMARY.by_hazard_type;
-
-    return {
-      source: 'live',
-      total_properties: Number(summary.total_properties ?? FALLBACK_RISK_SUMMARY.total_properties),
-      total_households: Number(summary.total_households ?? FALLBACK_RISK_SUMMARY.total_households),
-      total_people: Number(summary.total_people ?? FALLBACK_RISK_SUMMARY.total_people),
-      average_risk_score: Number(
-        raw.average_risk_score ?? FALLBACK_RISK_SUMMARY.average_risk_score
-      ),
-      risk_distribution: riskDistribution,
-      high_risk_properties: highCount,
-      medium_risk_properties: riskDistribution.medio,
-      low_risk_properties: riskDistribution.bajo,
-      by_hazard_type: byHazardType,
-      vulnerable_populations: {
-        menores_5: Number(vp.menores_5 ?? FALLBACK_RISK_SUMMARY.vulnerable_populations.menores_5),
-        adultos_mayores: Number(
-          vp.adultos_mayores ?? FALLBACK_RISK_SUMMARY.vulnerable_populations.adultos_mayores
-        ),
-        personas_discapacidad: Number(
-          vp.personas_discapacidad ??
-            FALLBACK_RISK_SUMMARY.vulnerable_populations.personas_discapacidad
-        ),
-        sisben_a_households: Number(
-          vp.sisben_a_households ?? FALLBACK_RISK_SUMMARY.vulnerable_populations.sisben_a_households
-        ),
-        informal_properties: Number(
-          vp.informal_properties ?? FALLBACK_RISK_SUMMARY.vulnerable_populations.informal_properties
-        ),
-      },
-      top_zones:
-        rawZones.length > 0
-          ? (rawZones as unknown as RiskSummary['top_zones'])
-          : Array.isArray(raw.top_zones)
-            ? (raw.top_zones as RiskSummary['top_zones'])
-            : FALLBACK_RISK_SUMMARY.top_zones,
-    };
-  } catch {
-    return FALLBACK_RISK_SUMMARY;
+    const zd = (z.distribucion_riesgo as Record<string, number> | undefined) ?? {};
+    existing.inmuebles += Number(z.inmuebles ?? z.properties_count ?? 0);
+    existing.personas += Number(z.personas ?? 0);
+    existing.zonas += 1;
+    existing.distribucion_riesgo.critico += Number(zd.critico ?? 0);
+    existing.distribucion_riesgo.alto += Number(zd.alto ?? 0);
+    existing.distribucion_riesgo.medio += Number(zd.medio ?? 0);
+    existing.distribucion_riesgo.bajo += Number(zd.bajo ?? 0);
+    hazardMap.set(tipo, existing);
   }
+
+  const byHazardType = Array.from(hazardMap.values()).sort((a, b) => b.inmuebles - a.inmuebles);
+
+  return {
+    source: 'live',
+    total_properties: Number(summary.total_properties ?? 0),
+    total_households: Number(summary.total_households ?? 0),
+    total_people: Number(summary.total_people ?? 0),
+    average_risk_score: Number(raw.average_risk_score ?? 0),
+    risk_distribution: riskDistribution,
+    high_risk_properties: highCount,
+    medium_risk_properties: riskDistribution.medio,
+    low_risk_properties: riskDistribution.bajo,
+    by_hazard_type: byHazardType,
+    vulnerable_populations: {
+      menores_5: Number(vp.menores_5 ?? 0),
+      adultos_mayores: Number(vp.adultos_mayores ?? 0),
+      personas_discapacidad: Number(vp.personas_discapacidad ?? 0),
+      sisben_a_households: Number(vp.sisben_a_households ?? 0),
+      informal_properties: Number(vp.informal_properties ?? 0),
+    },
+    top_zones:
+      rawZones.length > 0
+        ? (rawZones as unknown as RiskSummary['top_zones'])
+        : Array.isArray(raw.top_zones)
+          ? (raw.top_zones as RiskSummary['top_zones'])
+          : [],
+  };
 }
 
 export async function fetchRainfallWarning(): Promise<RainfallWarning> {
-  try {
-    const raw = await fetchJson<{ stations: Array<Record<string, unknown>> }>(
-      `${API_CONFIG.dataUrl}/api/v1/early-warning/rainfall`
-    );
-    return { source: 'live', stations: raw.stations.map(toStation) };
-  } catch {
-    return { source: 'fallback', stations: (await fetchBackup()).stations.map(toStation) };
+  const raw = await fetchJson<Record<string, unknown>>(
+    `${API_CONFIG.dataUrl}/api/v1/early-warning/rainfall`
+  );
+  if (!Array.isArray(raw.stations)) {
+    throw new Error('Formato de respuesta inválido para estaciones de lluvia');
   }
+
+  const normalized = (raw.stations as Array<Record<string, unknown>>).map((st) => {
+    const alertStatus = String(st.alert_status ?? st.estado ?? 'normal').toLowerCase();
+    const estado: 'normal' | 'vigilancia' | 'alerta' =
+      alertStatus === 'critical' || alertStatus === 'alerta'
+        ? 'alerta'
+        : alertStatus === 'warning' || alertStatus === 'vigilancia'
+          ? 'vigilancia'
+          : 'normal';
+    const zonas = Array.isArray(st.zonas_cubiertas)
+      ? (st.zonas_cubiertas as string[]).join(', ')
+      : String(st.zonas_cubiertas ?? '');
+    return {
+      id_estacion: String(st.id_estacion ?? 'EST'),
+      nombre: String(st.nombre ?? 'Estación'),
+      max_lluvia_mm_h: Number(st.max_lluvia_mm_h ?? 0),
+      umbral_alerta_mm_h: Number(st.umbral_alerta_mm_h ?? 25),
+      estado,
+      zonas_cubiertas: zonas,
+    };
+  });
+  return { source: 'live', stations: normalized };
 }
 
-function toStation(st: Record<string, unknown>): RainfallWarning['stations'][number] {
-  const status = String(st.alert_status ?? 'normal');
+const SAFE_RISK_POINT_KEYS = [
+  'id_inmueble',
+  'id_zona',
+  'nombre_zona',
+  'barrio',
+  'localidad',
+  'tipo_amenaza',
+  'nivel_amenaza',
+  'fuente',
+  'elemento',
+  'indice_riesgo',
+  'risk_score',
+  'nivel_riesgo',
+  'risk_level',
+  'es_construccion_nueva_2026',
+  'sin_visita_tecnica',
+  'es_manual',
+] as const;
+
+export function sanitizeRiskPointCollection(
+  collection: HazardFeatureCollection
+): HazardFeatureCollection {
   return {
-    id_estacion: String(st.id_estacion),
-    nombre: String(st.nombre),
-    max_lluvia_mm_h: Number(st.max_lluvia_mm_h ?? 0),
-    umbral_alerta_mm_h: Number(st.umbral_alerta_mm_h ?? 0),
-    estado: status === 'critical' ? 'alerta' : status === 'warning' ? 'vigilancia' : 'normal',
-    zonas_cubiertas: Array.isArray(st.zonas_cubiertas) ? st.zonas_cubiertas.join(', ') : '',
+    type: 'FeatureCollection',
+    features: collection.features.map((feature) => {
+      const rawProps = (feature.properties ?? {}) as Record<string, unknown>;
+      const safeProps: Record<string, unknown> = {};
+      for (const key of SAFE_RISK_POINT_KEYS) {
+        if (rawProps[key] !== undefined) {
+          safeProps[key] = rawProps[key];
+        }
+      }
+      return {
+        ...feature,
+        properties: safeProps,
+      };
+    }),
   };
+}
+
+export async function fetchRiskPointsGeoJson(): Promise<{
+  source: 'live';
+  data: HazardFeatureCollection;
+}> {
+  const data = await fetchJson<HazardFeatureCollection>(
+    `${API_CONFIG.dataUrl}/api/v1/geojson/risk-points`
+  );
+  if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
+    throw new Error('Formato GeoJSON inválido recibido del servidor');
+  }
+  return { source: 'live', data: sanitizeRiskPointCollection(data) };
 }
 
 /** Casas que puede ver el rol de la clave actual. */
@@ -318,7 +276,8 @@ export async function fetchPreventionPlan(): Promise<PreventionPlan> {
   try {
     return await fetchJson<PreventionPlan>(`${API_CONFIG.dataUrl}/api/v1/prevention-plan`);
   } catch {
-    return (await fetchBackup()).plan;
+    const backup = await fetchJson<{ plan: PreventionPlan }>('/data/respaldo.json', undefined, 10000);
+    return backup.plan;
   }
 }
 
@@ -370,45 +329,32 @@ export async function requestAiRiskBrief(payload: {
   inmuebles: number;
   personas: number;
 }): Promise<AiRiskBriefResponse> {
-  try {
-    const res = await fetchJson<Record<string, unknown>>(
-      `${API_CONFIG.aiUrl}/api/v1/analyze/risk-brief`,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          zone_id: payload.id_zona,
-          zone_name: payload.nombre_zona,
-          hazard_type: payload.tipo_amenaza,
-          risk_level: payload.nivel_riesgo,
-          metrics: {
-            properties_count: payload.inmuebles,
-            total_people: payload.personas,
-          },
-          language: 'es',
-        }),
-      },
-      4000
-    );
-    return {
-      source: 'live',
-      model: String(res.model_id ?? res.model ?? 'qvac-psy'),
-      summary: String(res.summary ?? res.brief ?? 'Resumen generado por QVAC Psy.'),
-      recommendations: Array.isArray(res.recommendations)
-        ? (res.recommendations as string[])
-        : [],
-    };
-  } catch {
-    return {
-      source: 'fallback',
-      model: 'qvac-psy (preview)',
-      summary: `Zona ${payload.id_zona} (${payload.nombre_zona}) tiene riesgo ${payload.nivel_riesgo} por ${payload.tipo_amenaza}. Se priorizan hogares SISBEN A/B, personas mayores y construcciones recientes de 2026 sin visita técnica.`,
-      recommendations: [
-        'Programar visita técnica preventiva en viviendas construidas en 2026 dentro del polígono de amenaza alta.',
-        'Activar ruta de alerta temprana comunitaria por WhatsApp y SMS con instrucciones claras de evacuación.',
-        'Evaluar costo-beneficio entre mitigación estructural (drenaje/muro) y reubicación prioritaria.',
-      ],
-    };
-  }
+  const res = await fetchJson<Record<string, unknown>>(
+    `${API_CONFIG.aiUrl}/api/v1/analyze/risk-brief`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        zone_id: payload.id_zona,
+        zone_name: payload.nombre_zona,
+        hazard_type: payload.tipo_amenaza,
+        risk_level: payload.nivel_riesgo,
+        metrics: {
+          properties_count: payload.inmuebles,
+          total_people: payload.personas,
+        },
+        language: 'es',
+      }),
+    },
+    4000
+  );
+  return {
+    source: 'live',
+    model: String(res.model_id ?? res.model ?? 'qvac-psy'),
+    summary: String(res.summary ?? res.brief ?? 'Resumen generado por QVAC Psy.'),
+    recommendations: Array.isArray(res.recommendations)
+      ? (res.recommendations as string[])
+      : [],
+  };
 }
 
 export async function requestAiCraftAlert(payload: {
@@ -418,43 +364,33 @@ export async function requestAiCraftAlert(payload: {
   audience: string;
   channel: 'whatsapp' | 'sms' | 'email';
 }): Promise<AiCraftAlertResponse> {
-  try {
-    const res = await fetchJson<Record<string, unknown>>(
-      `${API_CONFIG.aiUrl}/api/v1/alerts/craft-message`,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          zone_id: payload.id_zona,
-          hazard_type: payload.tipo_amenaza,
-          severity: 'alta',
-          channel: payload.channel,
-          household_profile: {
-            menores_5: 1,
-            adultos_mayores: 1,
-            personas_discapacidad: 0,
-            language: 'es',
-          },
-          action_instructions: `Desplazarse con calma al punto de encuentro comunitario de ${payload.nombre_zona}.`,
-        }),
-      },
-      4000
-    );
-    return {
-      source: 'live',
-      model: String(res.model_id ?? res.model ?? 'qvac-psy'),
-      channel: payload.channel,
-      audience: payload.audience,
-      message: String(res.message ?? res.crafted_message ?? ''),
-    };
-  } catch {
-    return {
-      source: 'fallback',
-      model: 'qvac-psy (preview)',
-      channel: payload.channel,
-      audience: payload.audience,
-      message: `[GeoWarn Preventivo] Hola vecino/a de ${payload.nombre_zona} (${payload.id_zona}). Se pronostica incremento de riesgo por ${payload.tipo_amenaza}. Mantén la calma: ten listos documentos, medicamentos y apoya a ${payload.audience}. Si el agua o terreno cambia, dirígete al punto de encuentro comunitario.`,
-    };
-  }
+  const res = await fetchJson<Record<string, unknown>>(
+    `${API_CONFIG.aiUrl}/api/v1/alerts/craft-message`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        zone_id: payload.id_zona,
+        hazard_type: payload.tipo_amenaza,
+        severity: 'alta',
+        channel: payload.channel,
+        household_profile: {
+          menores_5: 1,
+          adultos_mayores: 1,
+          personas_discapacidad: 0,
+          language: 'es',
+        },
+        action_instructions: `Desplazarse con calma al punto de encuentro comunitario de ${payload.nombre_zona}.`,
+      }),
+    },
+    4000
+  );
+  return {
+    source: 'live',
+    model: String(res.model_id ?? res.model ?? 'qvac-psy'),
+    channel: payload.channel,
+    audience: payload.audience,
+    message: String(res.message ?? res.crafted_message ?? ''),
+  };
 }
 
 export async function sendNotification(payload: {
@@ -464,42 +400,26 @@ export async function sendNotification(payload: {
   message: string;
   subject?: string;
   metadata?: Record<string, string>;
-}): Promise<{ source: 'live' | 'fallback'; record: NotificationRecord }> {
-  try {
-    const res = await fetchJson<Record<string, unknown>>(
-      `${API_CONFIG.notificationsUrl}/api/v1/notifications/send`,
-      {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      },
-      3500
-    );
-    return {
-      source: 'live',
-      record: {
-        id: String(res.id ?? res.notification_id ?? `notif-${Date.now()}`),
-        channel: payload.channel,
-        recipient: payload.recipient,
-        severity: payload.severity,
-        status: String(res.status ?? 'simulated'),
-        dry_run: Boolean(res.dry_run ?? true),
-        timestamp: String(res.timestamp ?? new Date().toISOString()),
-        message_preview: payload.message.slice(0, 90),
-      },
-    };
-  } catch {
-    return {
-      source: 'fallback',
-      record: {
-        id: `preview-${Date.now()}`,
-        channel: payload.channel,
-        recipient: payload.recipient,
-        severity: payload.severity,
-        status: 'simulated (dry-run preview)',
-        dry_run: true,
-        timestamp: new Date().toISOString(),
-        message_preview: payload.message.slice(0, 90),
-      },
-    };
-  }
+}): Promise<{ source: 'live'; record: NotificationRecord }> {
+  const res = await fetchJson<Record<string, unknown>>(
+    `${API_CONFIG.notificationsUrl}/api/v1/notifications/send`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    3500
+  );
+  return {
+    source: 'live',
+    record: {
+      id: String(res.id ?? res.notification_id ?? `notif-${Date.now()}`),
+      channel: payload.channel,
+      recipient: payload.recipient,
+      severity: payload.severity,
+      status: String(res.status ?? 'simulated'),
+      dry_run: Boolean(res.dry_run ?? true),
+      timestamp: String(res.timestamp ?? new Date().toISOString()),
+      message_preview: payload.message.slice(0, 90),
+    },
+  };
 }
