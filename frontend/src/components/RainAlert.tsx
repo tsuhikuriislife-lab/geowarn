@@ -7,10 +7,12 @@ import { getIncidentEmoji, type HazardZone } from '../utils/incidents';
 interface RainAlertProps {
   zones: HazardZone[];
   onSelectZone: (zone: HazardZone) => void;
+  /** Solo avisa de esta zona. */
+  onlyZone?: string;
 }
 
 /** Aviso general por zona: es público porque no menciona ningún hogar. */
-export function RainAlert({ zones, onSelectZone }: RainAlertProps) {
+export function RainAlert({ zones, onSelectZone, onlyZone }: RainAlertProps) {
   const [alerts, setAlerts] = useState<RainAlertZone[]>([]);
 
   useEffect(() => {
@@ -23,15 +25,16 @@ export function RainAlert({ zones, onSelectZone }: RainAlertProps) {
     };
   }, []);
 
-  if (alerts.length === 0) return null;
-  const ranked = [...alerts].sort((a, b) => b.lluvia_mm / b.umbral_mm_h - a.lluvia_mm / a.umbral_mm_h);
+  const visible = onlyZone ? alerts.filter((a) => a.id_zona === onlyZone) : alerts;
+  if (visible.length === 0) return null;
+  const ranked = [...visible].sort((a, b) => b.lluvia_mm / b.umbral_mm_h - a.lluvia_mm / a.umbral_mm_h);
   return (
     <details className="rain-alert">
       <summary>
         <CloudRain size={17} aria-hidden="true" />
         <span>
-          <strong>Lluvia sobre el umbral en {alerts.length} zonas</strong>
-          <small>Datos de septiembre de 2026 · ver zonas</small>
+          <strong>Lluvia sobre el umbral en {onlyZone ? 'tu zona' : `${visible.length} zonas`}</strong>
+          <small>Datos de septiembre de 2026 · ver {onlyZone ? 'detalle' : 'zonas'}</small>
         </span>
       </summary>
       <ul>

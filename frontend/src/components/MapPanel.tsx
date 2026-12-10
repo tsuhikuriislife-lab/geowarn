@@ -18,6 +18,8 @@ import { startIncidents } from '../utils/incidentLayer';
 import { getIncidentEmoji, type HazardZone } from '../utils/incidents';
 import { createCanvasHouse, createHouseIcon, getHouseImage, getHouseSize, setHouseStyle, type HouseLayer } from '../utils/houseIcon';
 import { MEASURE_INFO, type Measure } from '../types/plan';
+import { fetchFamilyKey } from '../services/api';
+import type { MapMark } from '../types/records';
 import { startWaves } from '../utils/waveLayer';
 import type { GlobePhase } from '../utils/globeScene';
 import {
@@ -63,8 +65,15 @@ interface MapPanelProps {
   houseScale: number;
   onHouseScale: (scale: number) => void;
   focusHouse: { id: string; n: number } | null;
-  /** Solo los funcionarios añaden puntos. */
+  /** Solo el equipo añade puntos y ve las claves de las familias. */
   canEdit: boolean;
+  /** Las familias no: se confundiría con el botón de emergencia. */
+  canSimulate: boolean;
+  /** Con esto activo, pulsar el mapa elige un lugar. */
+  picking: boolean;
+  onPick: (lat: number, lng: number) => void;
+  marks: MapMark[];
+  focusPoint: { lat: number; lng: number; n: number } | null;
   filters: LayerFilters;
   onToggleFilter: (key: keyof LayerFilters) => void;
   selectedIndex: number | null;
@@ -116,7 +125,7 @@ function escapeHtml(value: unknown): string {
   return String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
-function buildHousePopupHtml(house: HazardFeature): string {
+function buildHousePopupHtml(house: HazardFeature, withKey: boolean): string {
   const p = house.properties ?? {};
   const level = getRiskLevel(house);
   const score = getScore(house);
@@ -156,6 +165,7 @@ function buildHousePopupHtml(house: HazardFeature): string {
     <small>${escapeHtml(p.barrio ?? '')} · ${escapeHtml(p.id_zona ?? '')} · ${escapeHtml(getHazardLabel(String(p.tipo_amenaza ?? '')))}</small>
     <div class="house-level"><i style="background:${RISK_COLORS[level]}"></i>Prioridad ${RISK_LABELS[level].toLowerCase()}${score !== null ? ` · ${score.toFixed(1)}/100` : ''}</div>
     ${isNew}${measure}${bars}${why}${people}
+    ${withKey ? `<button type="button" class="btn-sm" data-family-key="${escapeHtml(p.id_inmueble ?? '')}">🔑 Ver clave de la familia</button>` : ''}
   </div>`;
 }
 
@@ -213,6 +223,11 @@ export function MapPanel({
   onHouseScale,
   focusHouse,
   canEdit,
+  canSimulate,
+  picking,
+  onPick,
+  marks,
+  focusPoint,
   filters,
   onToggleFilter,
   selectedIndex,
@@ -263,6 +278,11 @@ export function MapPanel({
   const onAddPointRef = useRef(onAddPoint);
   onAddPointRef.current = onAddPoint;
 
+  const canEditRef = useRef(canEdit);
+  canEditRef.current = canEdit;
+  const pickRef = useRef<typeof onPick | null>(null);
+  pickRef.current = picking ? onPick : null;
+
   // Initialize Leaflet map once
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -299,12 +319,34 @@ export function MapPanel({
     mapRef.current = map;
     tileLayerRef.current = tile;
 
+    // En captura: antes de que Leaflet abra la ficha de una zona o frene el clic en una ficha
+    const onClick = (event: MouseEvent) => {
+      const target = event.target as HTMLElement;
+      const keyButton = target.closest<HTMLButtonElement>('[data-family-key]');
+      if (keyButton) {
+        keyButton.disabled = true;
+        void fetchFamilyKey(keyButton.dataset.familyKey ?? '').then((key) => {
+          keyButton.disabled = false;
+          keyButton.textContent = key ? `🔑 ${key}` : 'No se pudo consultar. Reintentar';
+        });
+        return;
+      }
+      if (!pickRef.current || target.closest('.leaflet-control')) return;
+      event.stopImmediatePropagation();
+      if ((map.dragging as L.Handler & { moved(): boolean }).moved()) return; // fue un arrastre, no una pulsación
+      const { lat, lng } = map.mouseEventToLatLng(event);
+      pickRef.current(Number(lat.toFixed(6)), Number(lng.toFixed(6)));
+    };
+    const container = map.getContainer();
+    container.addEventListener('click', onClick, true);
+
     // El mapa ocupa el espacio que deja el panel al plegarse
     const observer = new ResizeObserver(() => map.invalidateSize({ pan: false }));
     observer.observe(containerRef.current);
 
     return () => {
       observer.disconnect();
+      container.removeEventListener('click', onClick, true);
       map.remove();
       mapRef.current = null;
       tileLayerRef.current = null;
@@ -429,7 +471,7 @@ export function MapPanel({
         createCanvasHouse(house, [lat, lng], level).addTo(group);
       }
     }
-    group.bindPopup((layer) => buildHousePopupHtml((layer as HouseLayer).house), {
+    group.bindPopup((layer) => buildHousePopupHtml((layer as HouseLayer).house, canEditRef.current), {
       className: 'geowarn-popup',
       // Deja libre la barra superior del mapa
       autoPanPaddingTopLeft: [24, 124],
@@ -463,6 +505,28 @@ export function MapPanel({
       layer.setIcon(createHouseIcon(getRiskLevel(layer.feature as HazardFeature), isSelected));
     });
   }, [vision, dark]);
+
+  // Reportes ciudadanos y punto elegido
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !marks.length) return;
+    const group = L.layerGroup(
+      marks.map(({ lat, lng, label, kind }) =>
+        L.marker([lat, lng], {
+          title: label,
+          zIndexOffset: 70000,
+          icon: L.divIcon({ className: `map-mark is-${kind}`, iconSize: [30, 30], html: kind === 'elegido' ? '📍' : '❔' }),
+        }).bindPopup(escapeHtml(label), { className: 'geowarn-popup', maxWidth: 240 })
+      )
+    ).addTo(map);
+    return () => {
+      group.remove();
+    };
+  }, [marks]);
+
+  useEffect(() => {
+    if (focusPoint) mapRef.current?.setView([focusPoint.lat, focusPoint.lng], 16, { animate: false });
+  }, [focusPoint]);
 
   // Ir a una casa desde el buscador o la lista
   useEffect(() => {
@@ -602,7 +666,7 @@ export function MapPanel({
     <div className={`map-pane globe-${globePhase}`}>
       <div
         ref={containerRef}
-        className={`leaflet-canvas ${addPointMode ? 'cursor-crosshair' : ''}`}
+        className={`leaflet-canvas ${addPointMode || picking ? 'cursor-crosshair' : ''}`}
       />
 
       <div className="location-card">
@@ -768,7 +832,7 @@ export function MapPanel({
         </div>
       )}
 
-      <button
+      {canSimulate && <button
         type="button"
         className={`simulate-btn ${simulating ? 'is-on' : ''}`}
         aria-pressed={simulating}
@@ -776,7 +840,7 @@ export function MapPanel({
       >
         <Siren size={16} />
         <span>{simulating ? 'Detener simulación' : 'Simular emergencia'}</span>
-      </button>
+      </button>}
       {simulating && (
         <div className="simulate-banner" role="status">
           Simulación · No es una emergencia real

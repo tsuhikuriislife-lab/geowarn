@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app import __version__
 from app.cleaning import CleanedDataset, run_cleaning_pipeline
 from app.config import Settings, get_settings
+from app.family import check_family_key
 from app.prevention_plan import (
     Rol,
     build_prevention_plan,
@@ -21,6 +22,8 @@ from app.prevention_plan import (
     build_property_plan,
     build_public_property,
 )
+from app.records import RecordStore
+from app.records_api import build_records_router
 from app.risk_analysis import (
     build_rainfall_summary,
     build_risk_points_geojson,
@@ -58,6 +61,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     cfg = settings or get_settings()
     spark_manager = SparkSessionManager(cfg)
     state = PipelineState()
+    store = RecordStore(cfg.db_path)
 
     def _load_pipeline() -> None:
         if state.dataset is not None:
@@ -91,23 +95,36 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         return state
 
-    def _role_for(key: str | None) -> Rol | None:
+    def _identify(key: str | None) -> tuple[Rol, str | None] | None:
+        """Quién es: su rol y, si es una familia, su casa."""
+        if not key:
+            return None
         for role, expected in cfg.access_keys.items():
-            if key and hmac.compare_digest(key.encode(), expected.encode()):
-                return role  # type: ignore[return-value]
+            if hmac.compare_digest(key.encode(), expected.encode()):
+                return role, None  # type: ignore[return-value]
+        if ":" in key:
+            house = check_family_key(store.family_secret(), key)
+            plan = _require_loaded().property_plan or []
+            if house and any(p["id_inmueble"] == house for p in plan):
+                return "familia", house
         return None
 
-    def _require_role(
+    def _require_identity(
         x_geowarn_key: str | None = Header(default=None),
-    ) -> Rol:
-        role = _role_for(x_geowarn_key)
-        if role is None:
+    ) -> tuple[Rol, str | None]:
+        identity = _identify(x_geowarn_key)
+        if identity is None:
             raise HTTPException(status_code=401, detail="Se necesita una clave de acceso válida.")
-        return role
+        return identity
 
-    def _require_staff(role: Rol = Depends(_require_role)) -> Rol:
-        if role != "funcionario":
-            raise HTTPException(status_code=403, detail="Solo para funcionarios.")
+    def _require_crew(identity: tuple[Rol, str | None] = Depends(_require_identity)) -> Rol:
+        if identity[0] not in {"equipo", "campo"}:
+            raise HTTPException(status_code=403, detail="Solo para el equipo y campo.")
+        return identity[0]
+
+    def _require_staff(role: Rol = Depends(_require_crew)) -> Rol:
+        if role != "equipo":
+            raise HTTPException(status_code=403, detail="Solo para el equipo responsable.")
         return role
 
     @asynccontextmanager
@@ -117,6 +134,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             yield
         finally:
             spark_manager.stop()
+            store.close()
 
     app = FastAPI(
         title="GeoWarn Data Processing API",
@@ -200,8 +218,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             assert loaded.risk_summary is not None
             return loaded.risk_summary
         # Combinar filtros puede aislar una sola vivienda, así que exige clave.
-        if _role_for(x_geowarn_key) != "funcionario":
-            raise HTTPException(status_code=401, detail="Filtrar requiere clave de funcionario.")
+        if _identify(x_geowarn_key) != ("equipo", None):
+            raise HTTPException(status_code=401, detail="Filtrar requiere la clave del equipo.")
         filtered = filter_enriched_properties(
             loaded.enriched_properties,
             tipo_amenaza=tipo_amenaza,
@@ -276,8 +294,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return loaded.rainfall_summary
 
     @app.get("/api/v1/session", tags=["system"])
-    def get_session(role: Rol = Depends(_require_role)) -> dict[str, str]:
-        return {"rol": role}
+    def get_session(
+        identity: tuple[Rol, str | None] = Depends(_require_identity),
+    ) -> dict[str, str | None]:
+        return {"rol": identity[0], "id_inmueble": identity[1]}
 
     @app.get("/api/v1/prevention-plan", tags=["prevention-plan"])
     def get_prevention_plan() -> dict[str, Any]:
@@ -286,7 +306,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return loaded.prevention_plan
 
     @app.get("/api/v1/prevention-plan/properties", tags=["prevention-plan"])
-    def get_prevention_plan_properties(role: Rol = Depends(_require_role)) -> dict[str, Any]:
+    def get_prevention_plan_properties(role: Rol = Depends(_require_crew)) -> dict[str, Any]:
         loaded = _require_loaded()
         assert loaded.property_plan is not None
         return build_property_geojson(loaded.property_plan, role)
@@ -300,6 +320,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="No encontramos ese inmueble.")
         return found
 
+    app.include_router(build_records_router(store, _require_loaded, _identify))
     return app
 
 

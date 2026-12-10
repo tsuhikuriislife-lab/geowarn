@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Printer, Search } from 'lucide-react';
+import { Info, Printer, Search } from 'lucide-react';
 import type { PublicProperty } from '../types/plan';
 import { FamilySheet } from './FamilySheet';
 import { getHazardLabel } from '../utils/hazardStyles';
@@ -9,6 +9,23 @@ interface PublicHousePanelProps {
   result: PublicProperty | null;
   message: string;
   onSearch: (text: string) => void;
+}
+
+/** Nivel de riesgo de una casa y qué hacer. */
+export function HouseCard({ result }: { result: PublicProperty }) {
+  return (
+    <div className="audit-card" role="status">
+      <div className="card-header">
+        <strong>{result.id_inmueble}</strong>
+        <span className={`zone-badge tone-${result.nivel_riesgo}`}>Riesgo: {riskName(result.nivel_riesgo)}</span>
+      </div>
+      <p className="zone-intro">Amenaza: {getHazardLabel(result.tipo_amenaza).toLowerCase()} · {result.nombre_zona}</p>
+      <strong>Qué hacer</strong>
+      <ul className="advice">{result.que_hacer.map((tip) => <li key={tip}>{tip}</li>)}</ul>
+      <button type="button" className="btn-sm" onClick={() => window.print()}><Printer size={14} /> Imprimir ficha</button>
+      <FamilySheet house={result} />
+    </div>
+  );
 }
 
 export function PublicHousePanel({ result, message, onSearch }: PublicHousePanelProps) {
@@ -28,19 +45,11 @@ export function PublicHousePanel({ result, message, onSearch }: PublicHousePanel
         <button type="submit" className="btn-sm btn-primary"><Search size={14} /> Consultar</button>
       </form>
       {message && <p className="form-message" role="status">{message}</p>}
-      {result && (
-        <div className="audit-card" role="status">
-          <div className="card-header">
-            <strong>{result.id_inmueble}</strong>
-            <span className={`zone-badge tone-${result.nivel_riesgo}`}>Riesgo: {riskName(result.nivel_riesgo)}</span>
-          </div>
-          <p className="zone-intro">Amenaza: {getHazardLabel(result.tipo_amenaza).toLowerCase()} · {result.nombre_zona}</p>
-          <strong>Qué hacer</strong>
-          <ul className="advice">{result.que_hacer.map((tip) => <li key={tip}>{tip}</li>)}</ul>
-          <button type="button" className="btn-sm" onClick={() => window.print()}><Printer size={14} /> Imprimir ficha</button>
-          <FamilySheet house={result} />
-        </div>
-      )}
+      {result && <HouseCard result={result} />}
+      <p className="zone-note">
+        <Info size={15} />
+        <span>¿Es tu casa? Pulsa «Entrar» y elige «Soy familia» para ver su historial. La clave te la da el equipo.</span>
+      </p>
     </section>
   );
 }

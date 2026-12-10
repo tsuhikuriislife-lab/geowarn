@@ -1579,3 +1579,63 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
   .panel-size span, .map-toolbar .btn-icon:not(.btn-primary) span { display: none; }
 }
 .panel-full .zone-intro + .zone-list { margin-top: 12px; }
+
+/* ===== Tres usuarios: visitas, registros, familia y emergencia ===== */
+.visit-bar { flex-direction: column; align-items: stretch; gap: 6px; }
+.visit-bar small { display: flex; flex-direction: column; gap: 2px; }
+.visit-bar b { color: var(--text); }
+.visit-bar b.is-late { color: var(--red-text); }
+.form-field textarea { padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; font-size: 13px; resize: vertical; }
+.agenda { padding-bottom: 4px; }
+.agenda h2 { margin: 0; }
+.agenda .zone-list-head { margin-top: 0; }
+.studio-tabs .tab-btn { white-space: nowrap; }
+.studio-head:has(.tab-btn:nth-child(4)) .tab-btn { padding-inline: 2px; font-size: 13px; }
+.split-workspace:not(.panel-full) .studio-head:has(.tab-btn:nth-child(5)) .panel-size span { display: none; }
+
+.records-grid { display: grid; gap: 24px; margin-top: 18px; align-items: start; }
+.panel-full .records-grid { grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 32px; }
+.record-column { min-width: 0; }
+.record-column h3 { margin: 0 0 10px; font-size: 16px; }
+.record-column > input { width: 100%; padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--text); font: inherit; }
+.record-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.record-filters :is(input, select) { width: 100%; min-width: 0; }
+.record-list { margin: 10px 0 0; padding: 0; list-style: none; }
+.record-list li { display: flex; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); }
+.record-list li > div { flex: 1; min-width: 0; }
+.record-list strong, .record-list small { display: block; }
+.record-list small, .record-list time { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.record-list time { white-space: nowrap; }
+.link-btn { padding: 0; border: none; background: none; color: var(--accent); font: inherit; font-size: 12px; text-align: left; text-decoration: underline; cursor: pointer; }
+
+.next-visit { display: flex; align-items: center; gap: 12px; margin: 14px 0; padding: 12px 14px; border-radius: 12px; background: var(--tint); }
+.next-visit strong, .next-visit small { display: block; }
+.next-visit small { color: var(--muted); }
+.next-visit svg { color: var(--accent); flex-shrink: 0; }
+.move-zone { margin-top: 14px; }
+.move-zone select { padding: 9px; }
+.report-form { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+.report-form .btn-sm { justify-content: center; min-height: 38px; }
+.report-form .form-field strong { color: var(--text); font-size: 13px; }
+
+.sos-btn, .sos-btn:hover { border-color: #c62f3d; background: #b3202f; }
+.call-btn { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 14px 0; padding: 14px; border-radius: 12px; background: #b3202f; color: #ffffff; font-size: 18px; font-weight: 700; text-decoration: none; }
+.emergency-alerts { display: flex; flex-direction: column; gap: 8px; max-height: 40vh; padding: 12px 20px; overflow-y: auto; background: #8f1522; color: #ffffff; }
+.emergency-alerts > div { display: flex; gap: 12px; }
+.emergency-alerts > div > div { flex: 1; min-width: 0; }
+.emergency-alerts strong, .emergency-alerts small { display: block; }
+.emergency-alerts p { margin: 4px 0; overflow-wrap: anywhere; }
+.emergency-alerts .button-row { margin-top: 6px; }
+.emergency-alerts svg { flex-shrink: 0; margin-top: 2px; }
+
+.map-mark { display: grid; place-items: center; border: 2px solid #ffffff; border-radius: 50%; background: #4a3aa7; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); font-size: 15px; cursor: pointer; }
+.map-mark.is-pendiente { border-style: dashed; }
+.map-mark.is-elegido { border: none; background: none; box-shadow: none; font-size: 28px; }
+.house-popup [data-family-key] { margin-top: 8px; }
+@media (max-width: 600px) {
+  .topbar-btn.with-text span { display: none; }
+  .sos-btn { padding: 0 8px; gap: 4px; }
+}
+.record-column .record-list { max-height: 60vh; overflow-y: auto; }
+.modal .order-switch { margin: 12px 0; }
+.record-column .record-list { padding-right: 8px; }

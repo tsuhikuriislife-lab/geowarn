@@ -55,6 +55,9 @@ weights/
 *.onnx
 *.pt
 
+# Registros de visitas, reportes y avisos
+services/data-processing/registros/
+
 # Logs & temporary files
 *.log
 logs/

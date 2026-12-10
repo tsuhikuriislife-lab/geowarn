@@ -1,52 +1,100 @@
 import { useState } from 'react';
-import { VISIT_RESULTS, type Visit, type VisitResult } from '../utils/visits';
+import { CalendarPlus, ClipboardCheck } from 'lucide-react';
+import { formatDate, localNow } from '../utils/dates';
+import { getTargetVisits, isLate, newVisitId, VISIT_RESULTS, type Visit, type VisitResult, type VisitTarget } from '../utils/visits';
 
-interface VisitFormProps {
-  id: string;
-  visit: Visit | undefined;
-  onSave: (visit: Visit) => boolean;
+interface VisitBarProps {
+  target: VisitTarget;
+  visits: Visit[];
+  onSave: (visit: Visit) => void;
 }
 
-export function VisitForm({ id, visit, onSave }: VisitFormProps) {
-  const [open, setOpen] = useState(false);
-  const [resultado, setResultado] = useState<VisitResult>(visit?.resultado ?? 'Visitada');
-  const [nota, setNota] = useState(visit?.nota ?? '');
-  const [error, setError] = useState(false);
+/** Registrar, agendar, mover o cancelar las visitas de una casa o una zona. */
+export function VisitBar({ target, visits, onSave }: VisitBarProps) {
+  const [mode, setMode] = useState<'hecha' | 'agendada' | null>(null);
+  const { next, last } = getTargetVisits(visits, target);
 
-  if (!open) {
-    return (
-      <div className="visit-bar">
-        <small>{visit ? `✅ ${visit.resultado} · ${visit.fecha}` : 'Sin registrar'}</small>
-        <button type="button" className="btn-sm" aria-label={`Registrar visita a ${id}`} onClick={() => setOpen(true)}>
-          {visit ? 'Cambiar' : 'Registrar visita'}
+  if (mode) return <VisitForm target={target} mode={mode} visit={next} onSave={onSave} onClose={() => setMode(null)} />;
+  return (
+    <div className="visit-bar">
+      <small>
+        {next && <b className={isLate(next) ? 'is-late' : ''}>📅 {isLate(next) && 'Atrasada: '}{formatDate(next.fecha)}</b>}
+        {last && <span>✅ {last.resultado} · {formatDate(last.fecha)}</span>}
+        {!next && !last && 'Sin visitas registradas'}
+      </small>
+      <div className="button-row">
+        <button type="button" className="btn-sm" aria-label={`Registrar visita a ${target.objetivo}`} onClick={() => setMode('hecha')}>
+          <ClipboardCheck size={14} /> Registrar visita
         </button>
+        <button type="button" className="btn-sm" aria-label={`Agendar visita a ${target.objetivo}`} onClick={() => setMode('agendada')}>
+          <CalendarPlus size={14} /> {next ? 'Cambiar fecha' : 'Agendar'}
+        </button>
+        {next && (
+          <button type="button" className="btn-sm" onClick={() => onSave({ ...next, estado: 'cancelada' })}>Cancelar visita</button>
+        )}
       </div>
-    );
-  }
+    </div>
+  );
+}
+
+interface VisitFormProps {
+  target: VisitTarget;
+  mode: 'hecha' | 'agendada';
+  visit: Visit | undefined;
+  onSave: (visit: Visit) => void;
+  onClose: () => void;
+}
+
+function VisitForm({ target, mode, visit, onSave, onClose }: VisitFormProps) {
+  const now = localNow();
+  const [fecha, setFecha] = useState(visit && visit.fecha > now ? visit.fecha : '');
+  const [resultado, setResultado] = useState<VisitResult>('Visitada');
+  const [nota, setNota] = useState(visit?.nota ?? '');
+  const done = mode === 'hecha';
+
   return (
     <form
       className="visit-form"
       onSubmit={(e) => {
         e.preventDefault();
-        const saved = onSave({ resultado, nota: nota.trim(), fecha: new Date().toLocaleString('sv-SE').slice(0, 16) });
-        setError(!saved);
-        if (saved) setOpen(false);
+        onSave({
+          ...target,
+          id: visit?.id ?? newVisitId(),
+          estado: mode,
+          fecha: done ? localNow() : fecha,
+          resultado: done ? resultado : '',
+          nota: nota.trim(),
+        });
+        onClose();
       }}
     >
+      {done ? (
+        <label className="form-field">
+          <span>¿Cómo fue?</span>
+          <select value={resultado} onChange={(e) => setResultado(e.target.value as VisitResult)}>
+            {VISIT_RESULTS.map((r) => <option key={r}>{r}</option>)}
+          </select>
+        </label>
+      ) : (
+        <label className="form-field">
+          <span>Fecha y hora</span>
+          <input
+            type="datetime-local"
+            required
+            min={now.replace(' ', 'T')}
+            max="2030-12-31T23:59"
+            value={fecha.replace(' ', 'T')}
+            onChange={(e) => setFecha(e.target.value.slice(0, 16).replace('T', ' '))}
+          />
+        </label>
+      )}
       <label className="form-field">
-        <span>¿Cómo fue?</span>
-        <select value={resultado} onChange={(e) => setResultado(e.target.value as VisitResult)}>
-          {VISIT_RESULTS.map((r) => <option key={r}>{r}</option>)}
-        </select>
-      </label>
-      <label className="form-field">
-        <span>Nota sobre la vivienda (sin nombres ni teléfonos)</span>
+        <span>{done ? 'Nota' : 'Motivo'} (sin nombres ni teléfonos)</span>
         <textarea rows={2} maxLength={300} value={nota} onChange={(e) => setNota(e.target.value)} />
       </label>
-      {error && <p className="form-message" role="alert">El celular no dejó guardar la visita.</p>}
       <div className="button-row">
-        <button type="submit" className="btn-sm btn-primary">Guardar</button>
-        <button type="button" className="btn-sm" onClick={() => setOpen(false)}>Cancelar</button>
+        <button type="submit" className="btn-sm btn-primary">{done ? 'Guardar' : 'Agendar'}</button>
+        <button type="button" className="btn-sm" onClick={onClose}>Volver</button>
       </div>
     </form>
   );
