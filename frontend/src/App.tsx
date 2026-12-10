@@ -425,7 +425,7 @@ export function App() {
           focusTrigger={focusTrigger}
         />
 
-        <aside className="studio-pane" hidden={!panelOpen}>
+        <aside className="studio-pane">
           <div className="studio-tabs" role="tablist">
             {tabs.map(([id, label]) => (
               <button

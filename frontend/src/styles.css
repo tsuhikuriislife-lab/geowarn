@@ -1432,8 +1432,18 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .order-switch button[aria-pressed='true'] { background: var(--card); box-shadow: 0 1px 4px rgba(16, 47, 47, 0.15); }
 
 /* ===== Panel plegable, daltonismo y tema oscuro ===== */
-.split-workspace.panel-closed { grid-template-columns: minmax(0, 1fr); }
-.studio-pane[hidden] { display: none; }
+.split-workspace { --panel-width: 420px; --panel-move: 0.35s cubic-bezier(0.4, 0, 0.2, 1); grid-template-columns: minmax(0, 1fr) var(--panel-width); transition: grid-template-columns var(--panel-move); }
+.split-workspace.panel-closed { grid-template-columns: minmax(0, 1fr) 0px; }
+/* El mapa cambia de tamaño una sola vez: al empezar a plegar o al terminar de abrir */
+.split-workspace .leaflet-canvas { width: calc(100vw - var(--panel-width)); transition: width 0s 0.36s; }
+.split-workspace.panel-closed .leaflet-canvas { width: 100vw; transition: none; }
+/* El contenido conserva su ancho y se desliza, en vez de apretarse */
+.studio-pane > * { width: var(--panel-width); }
+.studio-pane { transition: opacity var(--panel-move), visibility var(--panel-move); }
+.panel-closed .studio-pane { opacity: 0; visibility: hidden; }
+.panel-toggle svg { transition: transform var(--panel-move); }
+.panel-closed .panel-toggle svg { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .split-workspace, .studio-pane, .panel-toggle svg { transition: none; } }
 .panel-toggle { position: absolute; top: 50%; right: 0; z-index: 600; display: grid; place-items: center; width: 26px; height: 64px; padding: 0; transform: translateY(-50%); border: 1px solid var(--border); border-right: none; border-radius: 12px 0 0 12px; background: var(--card); color: var(--text); cursor: pointer; box-shadow: -3px 2px 10px rgba(16, 47, 47, 0.16); }
 .panel-toggle:hover { background: var(--tint); }
 .vision-picker { position: relative; }
@@ -1464,4 +1474,10 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 [data-theme='oscuro'][data-palette='accesible'] .tier-critico .priority-val { color: #f4f4f4; }
 [data-theme='oscuro'][data-palette='accesible'] .tier-bajo .priority-val { color: #6cb8e6; }
 
-@media (max-width: 960px) { .split-workspace.panel-closed { grid-template-rows: 1fr; } }
+@media (max-width: 960px) {
+  .split-workspace, .split-workspace.panel-closed { grid-template-columns: minmax(0, 1fr); }
+  .split-workspace.panel-closed { grid-template-rows: 1fr; }
+  .panel-closed .studio-pane { display: none; }
+  .split-workspace .leaflet-canvas, .split-workspace.panel-closed .leaflet-canvas { width: 100%; transition: none; }
+  .studio-pane > * { width: 100%; }
+}

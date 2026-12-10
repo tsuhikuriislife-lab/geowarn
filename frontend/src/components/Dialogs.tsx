@@ -51,10 +51,11 @@ export function LoginDialog({ onLogin, onClose }: LoginDialogProps) {
   );
 }
 
-type Step = [emoji: string, title: string, text: string, guide?: 'botones' | 'daltonismo'];
+type Step = [emoji: string, title: string, text: string, guide?: 'botones' | 'capas' | 'daltonismo'];
 
 const COLORS_STEP: Step = ['🎨', 'Qué significan los colores', 'Rojo es crítico, naranja alto, amarillo medio y verde bajo. Si te cuesta distinguirlos, mira la guía para daltonismo al final de este tutorial.'];
 const BUTTONS_STEP: Step = ['🧭', 'Los botones del mapa', 'Están arriba, en la esquina derecha del mapa.', 'botones'];
+const LAYERS_STEP: Step = ['🗂️', 'Elige qué ver con «Capas»', 'Quita la marca de lo que no necesites. Nada se borra: al marcarlo de nuevo, vuelve.', 'capas'];
 const PANEL_STEP: Step = ['↔️', 'Muestra u oculta el panel', 'La flecha en el borde derecho del mapa pliega el panel, para ver el mapa más grande. Púlsala otra vez y vuelve.'];
 const VISION_STEP: Step = ['👁️', 'Guía para daltonismo', 'Pulsa el ojo de arriba y elige letras o figuras. Acércate al mapa para verlas bien.', 'daltonismo'];
 
@@ -94,7 +95,24 @@ function ButtonsGuide({ role }: { role: Role }) {
       {role === 'funcionario' && <li><MapPinPlus size={18} /><span><b>Añadir punto:</b> púlsalo y luego pulsa el mapa para marcar un lugar.</span></li>}
       <li><Crosshair size={18} /><span><b>Ver todo:</b> aleja el mapa hasta que se ven todas las zonas.</span></li>
       <li><RotateCcw size={18} /><span><b>Recargar:</b> vuelve a cargar las zonas{role === 'funcionario' ? ' y borra los puntos que añadiste' : ''}.</span></li>
-      <li><Layers size={18} /><span><b>Capas:</b> elige qué se ve en el mapa{role === 'publico' ? '' : ' y el tamaño de las casas'}.</span></li>
+      <li><Layers size={18} /><span><b>Capas:</b> elige qué se ve en el mapa{role === 'publico' ? '' : ' y el tamaño de las casas'}. Lo explicamos en el siguiente paso.</span></li>
+    </ul>
+  );
+}
+
+function LayersGuide({ role }: { role: Role }) {
+  const houses = role !== 'publico';
+  return (
+    <ul className="guide-list">
+      <li><span aria-hidden="true">💧</span><span><b>Inundación, deslizamiento e incendio:</b> muestran u ocultan las zonas con esa amenaza{houses ? ' y sus casas' : ''}.</span></li>
+      <li><span aria-hidden="true">〰️</span><span><b>Cauces:</b> las líneas azules por donde corre el agua. Ayudan a ver por qué una zona se inunda.</span></li>
+      {houses && (
+        <>
+          <li><span aria-hidden="true">🏠</span><span><b>Inmuebles:</b> muestra u oculta todas las casas. Sin ellas se ven mejor las zonas.</span></li>
+          <li><span aria-hidden="true">🚦</span><span><b>Crítica, alta, media y baja:</b> eligen qué casas ver según su riesgo. Por ejemplo, deja solo «Crítica» para ver las más urgentes.</span></li>
+          <li><span aria-hidden="true">🔍</span><span><b>Tamaño de las casas:</b> hazlas más grandes si te cuesta verlas.</span></li>
+        </>
+      )}
     </ul>
   );
 }
@@ -117,7 +135,8 @@ function VisionGuide({ dark }: { dark: boolean }) {
 }
 
 export function Tutorial({ role, dark, onClose }: { role: Role; dark: boolean; onClose: () => void }) {
-  const steps = [...STEPS[role], BUTTONS_STEP, PANEL_STEP, VISION_STEP];
+  const [first, ...rest] = STEPS[role];
+  const steps = [first, PANEL_STEP, ...rest, BUTTONS_STEP, LAYERS_STEP, VISION_STEP];
   const [index, setIndex] = useState(0);
   const [emoji, title, text, guide] = steps[index];
   const last = index === steps.length - 1;
@@ -128,6 +147,7 @@ export function Tutorial({ role, dark, onClose }: { role: Role; dark: boolean; o
         <h3>{title}</h3>
         <p>{text}</p>
         {guide === 'botones' && <ButtonsGuide role={role} />}
+        {guide === 'capas' && <LayersGuide role={role} />}
         {guide === 'daltonismo' && <VisionGuide dark={dark} />}
       </div>
       <div className="tutorial-nav">

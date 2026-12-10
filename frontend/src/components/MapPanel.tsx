@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { ChevronLeft, ChevronRight, Crosshair, Layers, Siren, MapPin, MapPinPlus, RotateCcw, Trash2, X } from 'lucide-react';
+import { ChevronRight, Crosshair, Layers, Siren, MapPin, MapPinPlus, RotateCcw, Trash2, X } from 'lucide-react';
 import type {
   HazardFeature,
   HazardFeatureCollection,
@@ -599,7 +599,7 @@ export function MapPanel({
         title={panelOpen ? 'Ocultar el panel' : 'Mostrar el panel'}
         onClick={onTogglePanel}
       >
-        {panelOpen ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}
+        <ChevronRight size={18} />
       </button>
 
       {/* Bottom-left toggleable hazard layers & legend */}
