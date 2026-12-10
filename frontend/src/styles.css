@@ -1554,6 +1554,12 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 
 /* ===== Globo 3D ===== */
 .globe-open > :not(.globe-view, .panel-toggle) { visibility: hidden; }
+.globe-opening > :not(.globe-view, .panel-toggle, .leaflet-canvas), .globe-closing > :not(.globe-view, .panel-toggle, .leaflet-canvas) { visibility: hidden; }
+.globe-opening > .leaflet-canvas, .globe-closing > .leaflet-canvas { will-change: transform; pointer-events: none; }
+.globe-view.is-closed { visibility: hidden; pointer-events: none; }
+.globe-view > .map-toolbar, .globe-hint { transition: opacity 0.3s; }
+.globe-view:not(.is-open) > .map-toolbar, .globe-view:not(.is-open) > .globe-hint { visibility: hidden; opacity: 0; }
+.globe-view.is-opening, .globe-view.is-closing { pointer-events: none; }
 .globe-view { position: absolute; inset: 0; z-index: 500; overflow: hidden; background: var(--bg); }
 .globe-stage { position: absolute; inset: 0; overflow: hidden; }
 .globe-stage canvas { display: block; touch-action: none; cursor: grab; }

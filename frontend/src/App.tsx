@@ -425,6 +425,7 @@ export function App() {
           dark={dark}
           onDarkChange={handleDarkChange}
           panelOpen={panelOpen}
+          covered={panelFull}
           globe={globe}
           onGlobe={setGlobe}
           onTogglePanel={() => setPanelOpen((open) => !open)}
