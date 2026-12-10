@@ -33,6 +33,8 @@ export function PlanPanel({ plan, onSelectZone, houses, onSelectHouse }: PlanPan
       <h2>Plan de prevención</h2>
       <p className="zone-intro">Qué zonas atender primero, con qué medida y por qué.</p>
 
+      <div className="plan-overview">
+      <div>
       <div className="goal-card">
         <span>Casas en riesgo crítico</span>
         <div className="goal-numbers">
@@ -53,6 +55,8 @@ export function PlanPanel({ plan, onSelectZone, houses, onSelectHouse }: PlanPan
         <div className="stat-box"><div className="stat-val">{vulnerable.personas_discapacidad}</div><div className="stat-lbl">Con discapacidad</div></div>
       </div>
 
+      </div>
+      <div>
       <div className="zone-list-head"><strong>Las 4 medidas</strong></div>
       <div className="measure-grid">
         {MEASURES.map((m) => (
@@ -65,6 +69,8 @@ export function PlanPanel({ plan, onSelectZone, houses, onSelectHouse }: PlanPan
         ))}
       </div>
 
+      </div>
+      <div>
       <div className="zone-list-head"><strong>¿Cuánto costaría?</strong></div>
       <div className="cost-card">
         <div className="cost-row is-best">
@@ -83,6 +89,9 @@ export function PlanPanel({ plan, onSelectZone, houses, onSelectHouse }: PlanPan
           <summary>¿Cómo se calcula?</summary>
           <ul>{costos.supuestos.map((s) => <li key={s}>{s}</li>)}</ul>
         </details>
+      </div>
+
+      </div>
       </div>
 
       <div className="zone-list-head"><strong>Orden de atención</strong></div>

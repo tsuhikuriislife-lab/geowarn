@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CircleHelp, Eye, LogIn, LogOut, Radar, Search } from 'lucide-react';
+import { CircleHelp, Eye, LogIn, LogOut, Maximize2, Minimize2, Radar, Search } from 'lucide-react';
 import type {
   HazardFeature,
   HazardFeatureCollection,
@@ -74,6 +74,8 @@ export function App() {
   const [visionMenu, setVisionMenu] = useState(false);
   const [dark, setDark] = useState(false);
   const [panelOpen, setPanelOpen] = useState(true);
+  const [panelFull, setPanelFull] = useState(false);
+  const [globe, setGlobe] = useState(false);
   const [fitRequest, setFitRequest] = useState<{ n: number; all: boolean } | null>(null);
   const [houseScale, setHouseScale] = useState(() => Number(readPreference('geowarn-casas')) || 1);
   const [geoJson, setGeoJson] = useState<HazardFeatureCollection | null>(null);
@@ -120,10 +122,26 @@ export function App() {
   const selectedZoneId =
     selectedIndex !== null ? geoJson?.features[selectedIndex]?.properties?.id_zona ?? null : null;
 
+  /** Deja el mapa a la vista para mostrar lo que se eligió. */
+  const showMap = useCallback(() => {
+    setPanelFull(false);
+    setGlobe(false);
+  }, []);
+
+  useEffect(() => {
+    if (!panelFull) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('dialog[open], .vision-menu')) setPanelFull(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [panelFull]);
+
   const handleSelectZone = useCallback((zone: HazardZone) => {
+    showMap();
     setSelectedIndex(zone.featureIndex);
     setFocusTrigger((n) => n + 1);
-  }, []);
+  }, [showMap]);
 
   const handleSelectZoneId = (id: string) => {
     const zone = zones.find((z) => z.id === id);
@@ -271,10 +289,11 @@ export function App() {
     }));
 
   const handleSelectHouse = useCallback((id: string) => {
+    showMap();
     setSelectedIndex(null);
     showAllLayers();
     setFocusHouse((prev) => ({ id, n: (prev?.n ?? 0) + 1 }));
-  }, []);
+  }, [showMap]);
 
   const handleSearch = async (text: string) => {
     const id = normalizePropertyId(text);
@@ -396,7 +415,7 @@ export function App() {
         )}
       </header>
 
-      <main className={`split-workspace ${panelOpen ? '' : 'panel-closed'}`}>
+      <main className={`split-workspace ${panelOpen ? '' : 'panel-closed'} ${panelFull ? 'panel-full' : ''}`}>
         <MapPanel
           geoJson={geoJson}
           zones={zones}
@@ -406,6 +425,9 @@ export function App() {
           dark={dark}
           onDarkChange={handleDarkChange}
           panelOpen={panelOpen}
+          covered={panelFull}
+          globe={globe}
+          onGlobe={setGlobe}
           onTogglePanel={() => setPanelOpen((open) => !open)}
           fitRequest={fitRequest}
           houseScale={houseScale}
@@ -427,19 +449,31 @@ export function App() {
         />
 
         <aside className="studio-pane">
-          <div className="studio-tabs" role="tablist">
-            {tabs.map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={tab === id}
-                className={`tab-btn ${tab === id ? 'active' : ''}`}
-                onClick={() => setTab(id)}
-              >
-                {label}
-              </button>
-            ))}
+          <div className="studio-head">
+            <div className="studio-tabs" role="tablist">
+              {tabs.map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === id}
+                  className={`tab-btn ${tab === id ? 'active' : ''}`}
+                  onClick={() => setTab(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="panel-size"
+              aria-pressed={panelFull}
+              title={panelFull ? 'Volver a ver el mapa (Esc)' : 'Ver el panel en toda la pantalla'}
+              onClick={() => setPanelFull((full) => !full)}
+            >
+              {panelFull ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+              <span>{panelFull ? 'Reducir' : 'Ampliar'}</span>
+            </button>
           </div>
           <div className="tab-content" key={tab}>
             {tab === 'zonas' && <RainAlert zones={zones} onSelectZone={handleSelectZone} />}
@@ -451,6 +485,7 @@ export function App() {
                 onSelectZone={handleSelectZone}
                 vision={vision}
                 dark={dark}
+                full={panelFull}
               />
             )}
             {tab === 'plan' && plan && (

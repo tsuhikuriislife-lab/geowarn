@@ -1,29 +1,45 @@
-# GeoWarn Frontend
+# GeoWarn · Frontend
 
-GeoJSON.io-inspired disaster prevention map studio and socioeconomic risk audit frontend built with **Vite + React + TypeScript + Leaflet + Turf.js + RFC 7946 GeoJSON validator**.
+Página web de GeoWarn: mapa de riesgo, plan de prevención y alertas. Usa **React, TypeScript, Vite, Leaflet** (mapa) y **Three.js** (globo 3D).
 
-## Features
+## Qué incluye
 
-- **Interactive Hazard Map (`MapPanel`)**: Color-coded rendering of `zonas_amenaza.geojson` (`inundacion`, `deslizamiento`, `incendio_forestal`, `cauce`, `nivel_amenaza` `alta`/`media`) with toggleable layers, basemap switcher, feature popups, and click-to-add GeoJSON points.
-- **Live GeoJSON Code Editor & Validator (`GeoJsonEditorPanel`)**: Bidirectional sync with the map, real-time RFC 7946 schema & WGS84 coordinate validation, live geospatial metrics via `@turf/turf` (feature count, hazard area km², waterway length km, WGS84 bounding box), prettify/format, drag-and-drop `.geojson` import, and `.geojson` export.
-- **Interactive Feature Table (`FeatureTablePanel`)**: Searchable GeoJSON.io-style attribute table with click-to-zoom, inline property editing (`nivel_amenaza`, `umbral_lluvia_mm_h`), and feature deletion.
-- **Audit & Socioeconomic Risk Panel (`AuditRiskPanel`)**: Consumes all 3 GeoWarn microservices (`VITE_DATA_API_URL`, `VITE_AI_API_URL`, `VITE_NOTIFICATIONS_API_URL`) with graceful fallback preview so the UI works immediately even before backends are running.
-- **Health Endpoint**: Exposes `GET /health` on port `3000` in dev, preview, and production (`server.mjs`).
+- **Tres vistas según la clave:**
+  - **Público**, sin clave: totales por zona, plan de prevención y consulta de una casa por su código.
+  - **Campo:** las visitas pendientes, para registrar su resultado.
+  - **Funcionario:** todas las casas, los filtros y los datos, además de las alertas.
+- **Mapa** (`MapPanel`): zonas de amenaza y casas por nivel de riesgo, con capas, varios mapas de fondo y simulación de emergencia.
+- **Globo 3D** (`GlobeView`): la Tierra gira una vez cada 1:45, con animación de zoom entre el mapa y el globo.
+- **Panel lateral:** se puede ocultar o ampliar a toda la pantalla con «Ampliar».
+- **Plan de prevención** (`PlanPanel`): medidas, costos y orden de atención.
+- **Accesibilidad:** modo claro y oscuro, dos modos para daltonismo (letras y figuras) y tutorial.
 
-## Quick Start
+## Cómo ejecutarlo
+
+Necesita Node 20 o superior.
 
 ```bash
-cp .env.example .env
-npm install
+npm ci
 npm run dev
 ```
 
-App runs on `http://localhost:3000` (health check at `http://localhost:3000/health`).
+Abre `http://localhost:3000`. Si los servicios no están en sus puertos habituales, copia `.env.example` a `.env` y cambia las direcciones.
 
-## Scripts
+## Comandos
 
-- `npm run dev` — Start Vite dev server on port `3000`
-- `npm run build` — Run TypeScript typecheck (`tsc --noEmit`) + production Vite bundle
-- `npm run start` — Serve built `dist/` + `GET /health` via Node.js (`server.mjs`) on port `3000`
-- `npm run typecheck` — TypeScript check only
-- `npm test` — Run Vitest unit tests
+| Comando | Para qué sirve |
+| :--- | :--- |
+| `npm run dev` | Inicia la página en el puerto `3000` |
+| `npm run build` | Revisa los tipos y genera la versión final en `dist/` |
+| `npm run start` | Sirve `dist/` en el puerto `3000` |
+| `npm run typecheck` | Solo revisa los tipos |
+| `npm test` | Ejecuta las pruebas |
+
+Con `dev`, `preview` y `start`, `GET /health` responde si el servicio está activo.
+
+## Cómo funciona el globo
+
+- **Se crea una sola vez.** `MapPanel` lo prepara poco después de cargar las zonas. Al cerrarlo se oculta, pero no se destruye, para que abrirlo sea inmediato.
+- **No congela la página.** `utils/globe.worker.ts` pinta el mapamundi en un proceso aparte. Al cambiar de modo, la tarjeta gráfica solo cambia los colores (`utils/globeScene.ts`).
+- **No descarga nada de otros sitios.** El contorno de los continentes está en `public/data/continentes.json` y viene de [Natural Earth](https://www.naturalearthdata.com/), de dominio público.
+- Si el equipo no puede mostrar 3D, aparece un aviso y el mapa sigue funcionando.

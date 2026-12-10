@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { ChevronRight, Crosshair, Layers, Siren, MapPin, MapPinPlus, RotateCcw, Trash2, X } from 'lucide-react';
+import { ChevronRight, Crosshair, Globe, Layers, Siren, MapPin, MapPinPlus, RotateCcw, Trash2, X } from 'lucide-react';
 import type {
   HazardFeature,
   HazardFeatureCollection,
@@ -19,6 +19,7 @@ import { getIncidentEmoji, type HazardZone } from '../utils/incidents';
 import { createCanvasHouse, createHouseIcon, getHouseImage, getHouseSize, setHouseStyle, type HouseLayer } from '../utils/houseIcon';
 import { MEASURE_INFO, type Measure } from '../types/plan';
 import { startWaves } from '../utils/waveLayer';
+import type { GlobePhase } from '../utils/globeScene';
 import {
   getRiskLevel,
   getScore,
@@ -30,6 +31,19 @@ import {
   type ZoneRisk,
 } from '../utils/riskLevels';
 
+// El globo pesa: se descarga al abrirlo. Si la descarga falla, se avisa sin tumbar la app
+const GlobeView = lazy(() =>
+  import('./GlobeView').catch(() => ({
+    default: ({ open, onClose }: { open: boolean; onClose: () => void }) => open ? (
+      <section className="globe-view is-open">
+        <p className="globe-error" role="alert">
+          No se pudo abrir el globo. <button type="button" className="btn-sm" onClick={onClose}>Volver al mapa</button>
+        </p>
+      </section>
+    ) : <></>,
+  }))
+);
+
 interface MapPanelProps {
   geoJson: HazardFeatureCollection | null;
   zones: HazardZone[];
@@ -39,6 +53,10 @@ interface MapPanelProps {
   dark: boolean;
   onDarkChange: (dark: boolean) => void;
   panelOpen: boolean;
+  /** El panel a pantalla completa tapa el mapa. */
+  covered: boolean;
+  globe: boolean;
+  onGlobe: (open: boolean) => void;
   onTogglePanel: () => void;
   /** Lleva el mapa a las casas filtradas, o a todas las zonas. */
   fitRequest: { n: number; all: boolean } | null;
@@ -186,6 +204,9 @@ export function MapPanel({
   dark,
   onDarkChange,
   panelOpen,
+  covered,
+  globe,
+  onGlobe,
   onTogglePanel,
   fitRequest,
   houseScale,
@@ -214,6 +235,28 @@ export function MapPanel({
   const [showLayersMenu, setShowLayersMenu] = useState(false);
   const [simulating, setSimulating] = useState(false);
   const [hiddenLevels, setHiddenLevels] = useState<RiskLevel[]>([]);
+  const [globePhase, setGlobePhase] = useState<GlobePhase>('closed');
+  const [globeReady, setGlobeReady] = useState(false);
+  const mapHidden = covered || globePhase === 'open';
+
+  // El globo se prepara con calma cuando ya cargó el mapa, para que abrirlo sea inmediato
+  useEffect(() => {
+    if (globeReady || !geoJson) return;
+    const timer = window.setTimeout(() => setGlobeReady(true), 1500);
+    return () => window.clearTimeout(timer);
+  }, [globeReady, geoJson]);
+
+  // Al abrir o cerrar el globo, el mapa se aleja o se acerca
+  const handleBlend = useCallback((amount: number) => {
+    const el = containerRef.current;
+    if (!el) return;
+    const moving = amount > 0 && amount < 1;
+    el.style.transform = moving ? `scale(${1 - 0.45 * amount})` : '';
+    // Bordes difuminados, para que no se note el recuadro
+    el.style.maskImage = moving
+      ? `radial-gradient(closest-side, #000 ${150 - 220 * amount}%, transparent ${190 - 220 * amount}%)`
+      : '';
+  }, []);
 
   const addPointModeRef = useRef(addPointMode);
   addPointModeRef.current = addPointMode;
@@ -273,9 +316,7 @@ export function MapPanel({
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    if (tileLayerRef.current) {
-      map.removeLayer(tileLayerRef.current);
-    }
+    const previous = tileLayerRef.current;
     const cfg = BASEMAPS[basemap];
     tileLayerRef.current = L.tileLayer(cfg.url, {
       attribution: cfg.attribution,
@@ -283,7 +324,15 @@ export function MapPanel({
       // Guarda más imágenes alrededor para que no queden huecos al moverse
       keepBuffer: 4,
     }).addTo(map);
-    tileLayerRef.current.bringToBack();
+    if (!previous) return;
+    // El anterior se quita cuando el nuevo ya se ve, para no dejar huecos
+    const removePrevious = () => {
+      window.clearTimeout(timer);
+      previous.remove();
+    };
+    const timer = window.setTimeout(removePrevious, 4000);
+    tileLayerRef.current.once('load', removePrevious);
+    return removePrevious;
   }, [basemap]);
 
   // Render GeoJSON layer whenever data, filters, or selection changes
@@ -354,7 +403,7 @@ export function MapPanel({
       map.fitBounds(layer.getBounds(), { padding: [24, 24] });
       hasFittedInitialRef.current = true;
     }
-  }, [geoJson, filters, selectedIndex, onSelectFeature, zoneRisks, vision, dark]);
+  }, [geoJson, filters, selectedIndex, onSelectFeature, zoneRisks]);
 
   const { inundacion, deslizamiento, incendio_forestal: incendioForestal, riskPoints } = filters;
 
@@ -401,7 +450,19 @@ export function MapPanel({
       group.remove();
       housesLayerRef.current = null;
     };
-  }, [houses, riskPoints, hiddenLevels, inundacion, deslizamiento, incendioForestal, houseScale, vision, dark]);
+  }, [houses, riskPoints, hiddenLevels, inundacion, deslizamiento, incendioForestal, houseScale]);
+
+  // Al cambiar de modo solo cambian los colores: no se crea nada de nuevo
+  useEffect(() => {
+    setHouseStyle(houseScale, vision);
+    housesLayerRef.current?.eachLayer((layer) => (layer as HouseLayer).redraw());
+    geoLayerRef.current?.resetStyle();
+    geoLayerRef.current?.eachLayer((layer) => {
+      if (!(layer instanceof L.Marker) || !layer.feature) return;
+      const isSelected = layer.feature.properties?.__geowarnIndex === selectedIndex;
+      layer.setIcon(createHouseIcon(getRiskLevel(layer.feature as HazardFeature), isSelected));
+    });
+  }, [vision, dark]);
 
   // Ir a una casa desde el buscador o la lista
   useEffect(() => {
@@ -449,7 +510,7 @@ export function MapPanel({
   // Ondas de las casas y zonas críticas
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    if (!map || mapHidden) return;
     const enabled: Record<string, boolean> = {
       inundacion,
       deslizamiento,
@@ -467,19 +528,19 @@ export function MapPanel({
       .filter((zone) => zoneRisks[zone.id]?.level === 'critico' && enabled[zone.tipo])
       .map((zone) => L.geoJSON(zone.feature).getBounds());
     return startWaves(map, criticalHouses, criticalZones);
-  }, [houses, zones, zoneRisks, riskPoints, hiddenLevels, inundacion, deslizamiento, incendioForestal, vision, dark]);
+  }, [houses, zones, zoneRisks, riskPoints, hiddenLevels, inundacion, deslizamiento, incendioForestal, mapHidden]);
 
   // Simulación de emergencia: emojis que suben despacio dentro de cada zona visible
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !simulating) return;
+    if (!map || !simulating || mapHidden) return;
     const enabled: Record<string, boolean> = {
       inundacion,
       deslizamiento,
       incendio_forestal: incendioForestal,
     };
     return startIncidents(map, zones.filter((zone) => enabled[zone.tipo]));
-  }, [zones, simulating, inundacion, deslizamiento, incendioForestal]);
+  }, [zones, simulating, inundacion, deslizamiento, incendioForestal, mapHidden]);
 
   // Zoom to selected feature when triggered from table
   useEffect(() => {
@@ -514,6 +575,11 @@ export function MapPanel({
     }
   };
 
+  const changeBasemap = (next: BasemapKey) => {
+    setBasemap(next);
+    onDarkChange(next === 'esriDark');
+  };
+
   const selectedFeature =
     selectedIndex !== null && geoJson ? geoJson.features[selectedIndex] ?? null : null;
   const isManualPointSelected = Boolean(selectedFeature?.properties?.es_manual);
@@ -533,7 +599,7 @@ export function MapPanel({
   };
 
   return (
-    <div className="map-pane">
+    <div className={`map-pane globe-${globePhase}`}>
       <div
         ref={containerRef}
         className={`leaflet-canvas ${addPointMode ? 'cursor-crosshair' : ''}`}
@@ -554,11 +620,7 @@ export function MapPanel({
           title="Cambiar el tipo de mapa"
           className="map-select"
           value={basemap}
-          onChange={(e) => {
-            const next = e.target.value as BasemapKey;
-            setBasemap(next);
-            onDarkChange(next === 'esriDark');
-          }}
+          onChange={(e) => changeBasemap(e.target.value as BasemapKey)}
         >
           {Object.entries(BASEMAPS).map(([key, cfg]) => (
             <option key={key} value={key}>
@@ -577,6 +639,10 @@ export function MapPanel({
             <span>{addPointMode ? 'Pulsa el mapa…' : 'Añadir punto'}</span>
           </button>
         )}
+        <button type="button" className="btn-icon" onClick={() => onGlobe(true)} title="Ver la Tierra en 3D">
+          <Globe size={15} />
+          <span>Globo 3D</span>
+        </button>
         <button type="button" className="btn-icon" onClick={() => handleFitBounds()} title="Ver todas las zonas">
           <Crosshair size={15} />
           <span>Ver todo</span>
@@ -594,6 +660,20 @@ export function MapPanel({
           <span>Capas</span>
         </button>
       </div>
+
+      {(globe || globeReady) && (
+        <Suspense fallback={globe && <section className="globe-view is-open"><p className="globe-error" role="status">Cargando el globo…</p></section>}>
+          <GlobeView
+            open={globe}
+            vision={vision}
+            dark={dark}
+            onToggleDark={() => changeBasemap(dark ? 'esriLight' : 'esriDark')}
+            onClose={() => onGlobe(false)}
+            onPhase={setGlobePhase}
+            onBlend={handleBlend}
+          />
+        </Suspense>
+      )}
 
       <button
         type="button"

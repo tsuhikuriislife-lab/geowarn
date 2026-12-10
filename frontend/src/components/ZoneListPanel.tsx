@@ -14,9 +14,11 @@ interface ZoneListPanelProps {
   onSelectZone: (zone: HazardZone) => void;
   vision: VisionMode;
   dark: boolean;
+  /** Panel a pantalla completa: caben todas las zonas. */
+  full: boolean;
 }
 
-export function ZoneListPanel({ zones, zoneRisks, selectedZoneId, onSelectZone, vision, dark }: ZoneListPanelProps) {
+export function ZoneListPanel({ zones, zoneRisks, selectedZoneId, onSelectZone, vision, dark, full }: ZoneListPanelProps) {
   const [expanded, setExpanded] = useState(false);
   const ranked = zones
     .flatMap((zone) => (zoneRisks[zone.id] ? [{ zone, risk: zoneRisks[zone.id] }] : []))
@@ -24,7 +26,7 @@ export function ZoneListPanel({ zones, zoneRisks, selectedZoneId, onSelectZone, 
       (a, b) =>
         a.risk.order - b.risk.order
     );
-  const visible = expanded ? ranked : ranked.slice(0, COLLAPSED_COUNT);
+  const visible = expanded || full ? ranked : ranked.slice(0, COLLAPSED_COUNT);
 
   return (
     <section className="zone-panel">
@@ -60,7 +62,7 @@ export function ZoneListPanel({ zones, zoneRisks, selectedZoneId, onSelectZone, 
         ))}
       </div>
 
-      {zones.length > COLLAPSED_COUNT && (
+      {!full && zones.length > COLLAPSED_COUNT && (
         <button type="button" className="btn-sm zone-more" onClick={() => setExpanded((v) => !v)}>
           {expanded ? 'Ver menos' : `Ver las ${zones.length} zonas`}
         </button>
