@@ -10,6 +10,9 @@ import type {
   HazardFeatureCollection,
   HistoricalEvent,
   NotificationRecord,
+  PredictiveCatastropheResponse,
+  PredictiveViabilityResponse,
+  PredictiveZoneForecast,
   RainAlertZone,
   RainfallWarning,
   RiskSummary,
@@ -19,13 +22,30 @@ import type { PreventionPlan, PublicProperty, Role } from '../types/plan';
 import type { EmergencyAlert, FamilyHome, PropertyHistory, RecordEntry, Report, ReportDraft, ZoneHistory } from '../types/records';
 import type { Visit } from '../utils/visits';
 
+function alignLoopbackHost(rawUrl: string): string {
+  const cleaned = rawUrl.replace(/\/+$/, '');
+  if (typeof window === 'undefined' || !window.location?.hostname) return cleaned;
+  const host = window.location.hostname;
+  if (host !== '127.0.0.1' && host !== 'localhost') return cleaned;
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
+      parsed.hostname = host;
+      return parsed.toString().replace(/\/+$/, '');
+    }
+  } catch {
+    // Keep original URL if parsing fails.
+  }
+  return cleaned;
+}
+
 export const API_CONFIG = {
-  dataUrl: (import.meta.env.VITE_DATA_API_URL || 'http://localhost:8001').replace(/\/+$/, ''),
-  aiUrl: (import.meta.env.VITE_AI_API_URL || 'http://localhost:8002').replace(/\/+$/, ''),
-  notificationsUrl: (
+  dataUrl: alignLoopbackHost(import.meta.env.VITE_DATA_API_URL || 'http://localhost:8001'),
+  aiUrl: alignLoopbackHost(import.meta.env.VITE_AI_API_URL || 'http://localhost:8002'),
+  notificationsUrl: alignLoopbackHost(
     import.meta.env.VITE_NOTIFICATIONS_API_URL || 'http://localhost:8003'
-  ).replace(/\/+$/, ''),
-  authUrl: (import.meta.env.VITE_AUTH_API_URL || 'http://localhost:8004').replace(/\/+$/, ''),
+  ),
+  authUrl: alignLoopbackHost(import.meta.env.VITE_AUTH_API_URL || 'http://localhost:8004'),
 };
 
 export interface AuthUser {
@@ -48,20 +68,36 @@ class HttpError extends Error {
   }
 }
 
+export const isUnauthorized = (error: unknown): boolean =>
+  error instanceof HttpError && error.status === 401;
+
 const COOKIE_AUTH_SERVICES = [API_CONFIG.dataUrl, API_CONFIG.authUrl];
 // Solo en memoria cuando una familia entra con código de casa + clave.
 let accessKey = '';
 const SERVICIOS_CON_CLAVE = [API_CONFIG.dataUrl, API_CONFIG.notificationsUrl];
+let inFlightRefresh: Promise<boolean> | null = null;
 
 async function tryRefreshSession(): Promise<boolean> {
-  try {
-    const res = await fetch(`${API_CONFIG.authUrl}/api/v1/auth/refresh`, {
-      method: 'POST',
-      credentials: 'include',
-    });
-    return res.ok;
-  } catch {
-    return false;
+  if (inFlightRefresh) return inFlightRefresh;
+  inFlightRefresh = (async () => {
+    try {
+      const res = await fetch(`${API_CONFIG.authUrl}/api/v1/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+      return res.ok;
+    } catch {
+      return false;
+    } finally {
+      inFlightRefresh = null;
+    }
+  })();
+  return inFlightRefresh;
+}
+
+function notifySessionExpired(): void {
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('geowarn:session-expired'));
   }
 }
 
@@ -96,6 +132,9 @@ async function fetchJson<T>(
       const refreshed = await tryRefreshSession();
       if (refreshed) {
         return fetchJson<T>(url, init, timeoutMs, false);
+      }
+      if (!accessKey && !url.includes('/api/v1/auth/me')) {
+        notifySessionExpired();
       }
     }
     if (!response.ok) {
@@ -758,5 +797,48 @@ export async function transcribeWithPsy(payload: {
       body: JSON.stringify(payload),
     },
     20000
+  );
+}
+
+/** Modelo predictivo de catástrofes (muestra + reportes locales), exclusivo para gestión. */
+export function fetchPredictiveCatastrophes(): Promise<PredictiveCatastropheResponse> {
+  return fetchJson<PredictiveCatastropheResponse>(
+    `${API_CONFIG.dataUrl}/api/v1/predictive/catastrophes`,
+    undefined,
+    8000
+  );
+}
+
+/** Consejo de viabilidad generado con QVAC Psy para apoyar la decisión del funcionario. */
+export function requestAiPredictiveViability(
+  zone: PredictiveZoneForecast
+): Promise<PredictiveViabilityResponse> {
+  return fetchJson<PredictiveViabilityResponse>(
+    `${API_CONFIG.aiUrl}/api/v1/analyze/predictive-viability`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        zone_id: zone.id_zona,
+        zone_name: zone.nombre_zona,
+        hazard_type: zone.tipo_amenaza,
+        zone_level: zone.nivel_zona,
+        mean_interval_days: zone.promedio_dias_separacion,
+        std_interval_days: zone.desviacion_estandar_dias,
+        days_since_last_event: zone.dias_desde_ultimo_evento,
+        estimated_days_remaining: zone.dias_estimados_siguiente,
+        estimated_next_date: zone.fecha_estimada_siguiente,
+        catastrophe_probability: zone.probabilidad_catastrofe,
+        recommended_measure: zone.medida_predictiva,
+        temporary_relocation_priority: zone.reubicacion_temporal_prioritaria,
+        houses_to_relocate_temporarily: zone.inmuebles_reubicacion_temporal,
+        people_protected_first: zone.personas_protegidas_temporal,
+        vulnerable_in_critical: zone.vulnerables_en_critico,
+        local_approved_reports: zone.reportes_locales_aprobados,
+        local_pending_reports: zone.reportes_locales_pendientes,
+        plan_cost_cop: zone.costos_referencia.plan,
+        relocate_all_cost_cop: zone.costos_referencia.reubicar_todo,
+      }),
+    },
+    45000
   );
 }

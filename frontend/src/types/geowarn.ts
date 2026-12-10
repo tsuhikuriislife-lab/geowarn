@@ -246,3 +246,79 @@ export interface AligeoTranslateResponse {
   translated_text: string;
   plain_language_note: string;
 }
+
+export interface PredictiveZoneForecast {
+  orden_predictivo: number;
+  orden_plan_base: number;
+  id_zona: string;
+  nombre_zona: string;
+  tipo_amenaza: string;
+  localidad: string;
+  nivel_zona: string;
+  inmuebles: number;
+  personas: number;
+  vulnerables_en_critico: number;
+  medida_plan_base: string;
+  medida_predictiva: string;
+  reubicacion_temporal_prioritaria: boolean;
+  inmuebles_reubicacion_temporal: number;
+  inmuebles_criticos_reubicar?: number;
+  inmuebles_altos_reubicar?: number;
+  inmuebles_excluidos_reubicacion?: number;
+  personas_protegidas_temporal: number;
+  eventos_historicos_analizados: number;
+  reportes_locales_aprobados: number;
+  reportes_locales_pendientes: number;
+  promedio_dias_separacion: number;
+  desviacion_estandar_dias: number;
+  fecha_ultimo_evento: string | null;
+  dias_desde_ultimo_evento: number;
+  dias_estimados_siguiente: number;
+  fecha_estimada_siguiente: string;
+  ventana_confianza_dias: [number, number];
+  probabilidad_catastrofe: number;
+  probabilidad_pct: number;
+  nivel_urgencia_temporal: 'inminente' | 'corto_plazo' | 'mediano_plazo' | 'estable';
+  puntaje_prioridad_predictiva: number;
+  recomendacion_plan: string;
+  costos_referencia: {
+    plan: number;
+    canalizacion: number;
+    casas_a_intervenir: number;
+    reubicar_todo: number;
+  };
+}
+
+export interface PredictiveCatastropheResponse {
+  fecha_referencia: string;
+  parametros_modelo: {
+    dias_minimos_mitigacion: number;
+    dias_ventana_inminente: number;
+    horizonte_probabilidad_dias: number;
+    probabilidad_umbral_reubicacion: number;
+    fuentes: string[];
+    regla_humanitaria: string;
+  };
+  resumen: {
+    total_zonas: number;
+    zonas_inminentes: number;
+    zonas_reubicacion_temporal_prioritaria: number;
+    inmuebles_reubicacion_temporal: number;
+    personas_protegidas_primero: number;
+    reportes_locales_incorporados: number;
+  };
+  zonas: PredictiveZoneForecast[];
+}
+
+export interface PredictiveViabilityResponse {
+  model_id: string;
+  runtime_mode: 'stub' | 'local';
+  zone_id: string;
+  zone_name: string;
+  viabilidad_general: 'alta' | 'condicionada' | 'critica_reubicacion_inmediata';
+  resumen_viabilidad: string;
+  analisis_temporal: string;
+  analisis_inversion_recursos: string;
+  recomendaciones_viabilidad: string[];
+  nota_decision: string;
+}

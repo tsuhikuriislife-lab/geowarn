@@ -6,6 +6,8 @@ import type {
   AligeoTranslateResponse,
   CraftMessageRequest,
   CraftMessageResponse,
+  PredictiveViabilityRequest,
+  PredictiveViabilityResponse,
   QvacProviderStatus,
   QvacPsyModelInfo,
   QvacPsyProvider,
@@ -701,6 +703,62 @@ export class StubQvacPsyProvider implements QvacPsyProvider {
       target_language: input.target_language,
       translated_text: translated,
       plain_language_note: note,
+    };
+  }
+
+  async analyzePredictiveViability(
+    input: PredictiveViabilityRequest,
+  ): Promise<PredictiveViabilityResponse> {
+    const pct = Math.round(input.catastrophe_probability * 1000) / 10;
+    const viabilidad = input.temporary_relocation_priority
+      ? 'critica_reubicacion_inmediata'
+      : input.estimated_days_remaining <= 90
+        ? 'condicionada'
+        : 'alta';
+
+    const resumen = input.temporary_relocation_priority
+      ? `En ${input.zone_name} (${input.zone_id}), el ciclo histórico (${input.mean_interval_days} ± ${input.std_interval_days} días) deja solo ~${input.estimated_days_remaining} días estimados con una probabilidad del ${pct}%. No es viable esperar a terminar obras de mitigación; conviene priorizar la reubicación temporal de ${input.houses_to_relocate_temporarily} viviendas (${input.people_protected_first} personas) para proteger las vidas primero.`
+      : `En ${input.zone_name} (${input.zone_id}), la ventana estimada de ${input.estimated_days_remaining} días (ciclo ${input.mean_interval_days} ± ${input.std_interval_days} días; probabilidad ${pct}%) hace viable ejecutar el plan base (${input.recommended_measure}) con control de cronograma.`;
+
+    const analisisTemporal =
+      `Han transcurrido ${input.days_since_last_event} días desde el último evento. ` +
+      `Considerando la desviación estándar de ${input.std_interval_days} días, el evento podría adelantarse dentro de la banda inferior de confianza. ` +
+      (input.estimated_days_remaining <= 60
+        ? 'El margen es menor al mínimo de 60 días requerido para obra física.'
+        : 'El margen supera el umbral mínimo de 60 días para obra física.');
+
+    const analisisInversion =
+      input.plan_cost_cop && input.relocate_all_cost_cop
+        ? `El plan base asciende a $${Math.round(input.plan_cost_cop / 1e6)}M frente a $${Math.round(input.relocate_all_cost_cop / 1e6)}M de reubicación total. ` +
+          (input.temporary_relocation_priority
+            ? 'Es financieramente y humanitariamente más viable destinar primero presupuesto de emergencia a subsidios de arriendo/albergue temporal antes de comprometer obra civil en zona activa.'
+            : 'Invertir en mitigación estructural en esta ventana reduce el riesgo sin requerir reubicación masiva.')
+        : 'Priorizar inversión en protección de familias vulnerables y verificación de los reportes locales antes de asignar obra civil.';
+
+    return {
+      model_id: this.config.modelId,
+      runtime_mode: 'stub',
+      zone_id: input.zone_id,
+      zone_name: input.zone_name,
+      viabilidad_general: viabilidad,
+      resumen_viabilidad: resumen,
+      analisis_temporal: analisisTemporal,
+      analisis_inversion_recursos: analisisInversion,
+      recomendaciones_viabilidad: [
+        input.temporary_relocation_priority
+          ? `Activar de inmediato ruta de reubicación temporal para ${input.houses_to_relocate_temporarily} hogares.`
+          : `Programar inicio de obra (${input.recommended_measure}) asegurando hitos antes de ${input.estimated_days_remaining} días.`,
+        `Validar en terreno ${input.local_pending_reports} reportes locales pendientes y los ${input.vulnerable_in_critical} grupos vulnerables críticos.`,
+        'Mantener monitoreo de lluvia y alertas tempranas mientras se ejecuta la decisión seleccionada.',
+      ],
+      nota_decision:
+        'Evaluación de viabilidad generada con QVAC Psy para apoyar la toma de decisiones del funcionario. La decisión final corresponde al gestor.',
+      provider_metadata: {
+        model_id: this.config.modelId,
+        runtime_mode: 'stub',
+        local_inference_only: true,
+        generated_at: new Date().toISOString(),
+      },
     };
   }
 

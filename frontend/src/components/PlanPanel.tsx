@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { MapPin } from 'lucide-react';
-import type { HazardFeatureCollection } from '../types/geowarn';
+import type { HazardFeatureCollection, PredictiveCatastropheResponse } from '../types/geowarn';
 import { getHazardLabel } from '../utils/hazardStyles';
 import { compareUrgency } from '../utils/houses';
 import { getRiskLevel, getScore, RISK_LABELS, RISK_LEVELS } from '../utils/riskLevels';
@@ -15,19 +15,33 @@ const money = (cop: number) => `$${n(Math.round(cop / 1e6))} millones`;
 
 interface PlanPanelProps {
   plan: PreventionPlan;
+  predictive?: PredictiveCatastropheResponse | null;
   onSelectZone: (idZona: string) => void;
   /** Casas en el mapa; sin clave no hay y solo se ve el orden por zonas. */
   houses: HazardFeatureCollection | null;
   onSelectHouse: (id: string) => void;
 }
 
-export function PlanPanel({ plan, onSelectZone, houses, onSelectHouse }: PlanPanelProps) {
+export function PlanPanel({ plan, predictive, onSelectZone, houses, onSelectHouse }: PlanPanelProps) {
   const [byHouse, setByHouse] = useState(false);
+  const [orderByPrediction, setOrderByPrediction] = useState(false);
   const [shown, setShown] = useState(PAGE);
   const ranked = useMemo(() => [...(houses?.features ?? [])].sort(compareUrgency), [houses]);
   const showHouses = byHouse && houses !== null;
   const { meta, medidas, zonas, costos } = plan;
   const vulnerable = meta.vulnerables_en_critico;
+  const forecastByZone = useMemo(
+    () => new Map((predictive?.zonas ?? []).map((z) => [z.id_zona, z])),
+    [predictive]
+  );
+  const displayZones = useMemo(() => {
+    if (!orderByPrediction || !predictive) return zonas;
+    return [...zonas].sort((a, b) => {
+      const pa = forecastByZone.get(a.id_zona)?.orden_predictivo ?? 999;
+      const pb = forecastByZone.get(b.id_zona)?.orden_predictivo ?? 999;
+      return pa - pb;
+    });
+  }, [zonas, orderByPrediction, predictive, forecastByZone]);
   return (
     <section className="panel-section">
       <h2>Plan de prevención</h2>
@@ -95,10 +109,53 @@ export function PlanPanel({ plan, onSelectZone, houses, onSelectHouse }: PlanPan
       </div>
 
       <div className="zone-list-head"><strong>Orden de atención</strong></div>
-      {houses && (
+      {predictive && predictive.resumen.zonas_reubicacion_temporal_prioritaria > 0 && (
+        <div className="predictive-plan-banner" role="status">
+          <strong>
+            Primero las vidas, luego lo material ({predictive.resumen.zonas_reubicacion_temporal_prioritaria}{' '}
+            zonas con ventana insuficiente)
+          </strong>
+          <small>
+            El modelo predictivo recomienda reubicar temporalmente únicamente las{' '}
+            {n(predictive.resumen.inmuebles_reubicacion_temporal)} viviendas en riesgo crítico y alto
+            ({n(predictive.resumen.personas_protegidas_primero)} personas) antes de iniciar obras de
+            mitigación. Las viviendas en riesgo medio o bajo no se reubican.
+          </small>
+        </div>
+      )}
+      {(houses || predictive) && (
         <div className="order-switch" role="group" aria-label="Ordenar por">
-          <button type="button" aria-pressed={!byHouse} onClick={() => setByHouse(false)}>Por zonas</button>
-          <button type="button" aria-pressed={byHouse} onClick={() => setByHouse(true)}>Por casas</button>
+          <button
+            type="button"
+            aria-pressed={!byHouse && !orderByPrediction}
+            onClick={() => {
+              setByHouse(false);
+              setOrderByPrediction(false);
+            }}
+          >
+            Por zonas
+          </button>
+          {predictive && (
+            <button
+              type="button"
+              aria-pressed={!byHouse && orderByPrediction}
+              onClick={() => {
+                setByHouse(false);
+                setOrderByPrediction(true);
+              }}
+            >
+              Por predicción
+            </button>
+          )}
+          {houses && (
+            <button
+              type="button"
+              aria-pressed={byHouse}
+              onClick={() => setByHouse(true)}
+            >
+              Por casas
+            </button>
+          )}
         </div>
       )}
       <p className="zone-intro">
@@ -132,16 +189,31 @@ export function PlanPanel({ plan, onSelectZone, houses, onSelectHouse }: PlanPan
         </>
       ) : (
         <div className="zone-list">
-          {zonas.map((z) => (
+          {displayZones.map((z) => {
+            const pred = forecastByZone.get(z.id_zona);
+            return (
             <details key={z.id_zona} className="plan-zone">
               <summary>
-                <span className={`zone-icon tone-${z.nivel_zona}`}>{z.orden}</span>
+                <span className={`zone-icon tone-${z.nivel_zona}`}>
+                  {orderByPrediction && pred ? pred.orden_predictivo : z.orden}
+                </span>
                 <span className="zone-text">
                   <strong>{z.nombre_zona}</strong>
-                  <small>{getHazardLabel(z.tipo_amenaza)} · {MEASURE_INFO[z.medida_principal].label}</small>
+                  <small>
+                    {getHazardLabel(z.tipo_amenaza)} ·{' '}
+                    {pred?.reubicacion_temporal_prioritaria
+                      ? 'Reubicación temporal primero'
+                      : MEASURE_INFO[z.medida_principal].label}
+                    {pred ? ` · Prob. ${pred.probabilidad_pct}% (${pred.dias_estimados_siguiente}d)` : ''}
+                  </small>
                 </span>
                 <span className={`zone-badge tone-${z.nivel_zona}`}>{RISK_LABELS[z.nivel_zona]}</span>
               </summary>
+              {pred && (
+                <p className="predictive-plan-msg" style={{ marginBottom: 8 }}>
+                  <strong>Modelo predictivo:</strong> {pred.recomendacion_plan}
+                </p>
+              )}
               <p>{z.justificacion}</p>
               <ul className="plan-measures">
                 {MEASURES.filter((m) => z.medidas[m].inmuebles > 0).map((m) => (
@@ -171,7 +243,8 @@ export function PlanPanel({ plan, onSelectZone, houses, onSelectHouse }: PlanPan
                 <MapPin size={14} /> Ver en el mapa
               </button>
             </details>
-          ))}
+            );
+          })}
         </div>
       )}
 

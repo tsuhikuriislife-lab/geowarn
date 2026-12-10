@@ -119,4 +119,46 @@ describe('API error handling (no fake fallback data)', () => {
       })
     ).rejects.toThrow();
   });
+
+  it('deduplicates concurrent 401 refresh calls so refresh-token rotation never races', async () => {
+    vi.stubGlobal('window', {
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    });
+
+    let refreshed = false;
+    let refreshCalls = 0;
+    const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/auth/refresh')) {
+        refreshCalls += 1;
+        refreshed = true;
+        return new Response(JSON.stringify({ user: { id: '1', role: 'funcionario' } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (!refreshed) {
+        return new Response(JSON.stringify({ detail: 'Unauthorized' }), { status: 401 });
+      }
+      if (url.includes('/api/v1/audit/data-quality')) {
+        return new Response(JSON.stringify({ total_properties_raw: 915, anomalies: {} }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ resumen: {}, zonas: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', mockFetch);
+
+    const { fetchPredictiveCatastrophes } = await import('../api');
+    const [dq, pred] = await Promise.all([fetchDataQuality(), fetchPredictiveCatastrophes()]);
+
+    expect(dq.total_properties_raw).toBe(915);
+    expect(pred.zonas).toEqual([]);
+    expect(refreshCalls).toBe(1);
+  });
 });

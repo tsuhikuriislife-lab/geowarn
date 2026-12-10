@@ -16,6 +16,7 @@ from app import __version__
 from app.cleaning import CleanedDataset, run_cleaning_pipeline
 from app.config import Settings, get_settings
 from app.family import check_family_key
+from app.predictive_model import build_predictive_catastrophe_report
 from app.prevention_plan import (
     Rol,
     build_prevention_plan,
@@ -375,6 +376,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "total": len(ordered),
             "events": ordered[:limit],
         }
+
+    @app.get(
+        "/api/v1/predictive/catastrophes",
+        tags=["predictive"],
+        dependencies=[Depends(_require_staff)],
+    )
+    def get_predictive_catastrophes() -> dict[str, Any]:
+        """Modelo predictivo por zona (promedio/desviación de días + reportes locales) para gestión."""
+        loaded = _require_loaded()
+        assert loaded.dataset is not None and loaded.prevention_plan is not None
+        return build_predictive_catastrophe_report(
+            dataset=loaded.dataset,
+            prevention_plan=loaded.prevention_plan,
+            samples_dir=cfg.samples_dir,
+            reports=store.reports(),
+            property_plan=loaded.property_plan,
+        )
     return app
 
 
