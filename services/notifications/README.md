@@ -28,6 +28,7 @@ All three channels default to **`DRY_RUN=true`** so alerts can be tested, logged
 
 - `GET /health` — Reports service status, `dry_run` flag, enabled channels (`email`, `sms`, `whatsapp`), and active provider adapters.
 - `POST /api/v1/notifications/send` — Validates and dispatches a single notification to `email`, `sms`, or `whatsapp`, recording an auditable delivery entry.
+- `POST /api/v1/notifications/auto-dispatch` — Alerts sample households by zone or rainfall. All routes need a team session cookie or `X-GeoWarn-Key`.
 - `POST /api/v1/notifications/broadcast` — Dispatches a multi-channel alert to a list of households/recipients respecting preferred channel, severity, templates, and Habeas Data consent (`acepta_notificaciones`).
 - `GET /api/v1/notifications/history` — Returns the auditable delivery log with optional query filters (`channel`, `status`, `severity`, `id_hogar`, `limit`).
 - `GET /api/v1/notifications/templates` — Lists built-in Spanish GeoWarn disaster alert templates (`inundacion_alerta`, `deslizamiento_alerta`, `incendio_forestal_alerta`, `general_alerta`).

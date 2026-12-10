@@ -37,6 +37,10 @@ Microservicio backend en **Python + FastAPI + PySpark** (puerto `8001`) encargad
 | `GET` `PUT` | `/api/v1/visits` | Visitas hechas y agendadas (campo y equipo). |
 | `GET` | `/api/v1/records` | Histórico de zonas e inmuebles (campo y equipo). |
 | `GET` | `/api/v1/family/home` | Casa e historial de una familia. |
+| `GET` | `/api/v1/predictive/catastrophes` | Predicción por zona a 90 días (equipo). |
+| `GET` | `/api/v1/community` | Plan comunitario por zona (campo y equipo). |
+| `GET` `POST` | `/api/v1/emergencies` | Alertas de zona (público). |
+| `POST` | `/api/v1/families` | Crea el acceso de una familia (equipo). |
 | `POST` | `/api/v1/reports` | Reporte anónimo de algo que falta en el mapa. |
 | `GET` | `/api/v1/public/property/{id}` | Nivel de riesgo y qué hacer (público). |
 | `GET` | `/api/v1/session` | Rol de la clave enviada en `X-GeoWarn-Key`. |

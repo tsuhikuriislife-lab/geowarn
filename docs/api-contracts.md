@@ -16,6 +16,7 @@ Este documento define las convenciones compartidas y los contratos REST de los m
 | `data-processing` | `VITE_DATA_API_URL` | `http://localhost:8001` | `http://data-processing:8001` |
 | `ai-qvac` | `VITE_AI_API_URL` | `http://localhost:8002` | `http://ai-qvac:8002` |
 | `notifications` | `VITE_NOTIFICATIONS_API_URL` | `http://localhost:8003` | `http://notifications:8003` |
+| `auth` | `VITE_AUTH_API_URL` | `http://localhost:8004` | `http://auth:8004` |
 
 ### Formato Estándar de Error
 
@@ -46,9 +47,9 @@ Verifica disponibilidad del servicio y estado del motor de procesamiento (PySpar
 
 ### Acceso por usuario (clave)
 
-Las rutas privadas exigen el encabezado `X-GeoWarn-Key` (Ley 1581 de 2012): responden `401` sin una clave válida y `403` si ese usuario no tiene permiso.
+Las rutas privadas exigen la cookie de sesión `geowarn_access_token` (equipo y campo, ver sección 5) o el encabezado `X-GeoWarn-Key` (Ley 1581 de 2012): responden `401` sin una clave válida y `403` si ese usuario no tiene permiso.
 
-- **Equipo responsable y funcionario de campo:** claves en `GEOWARN_KEYS="equipo:clave,campo:clave"`. El nombre anterior, `funcionario`, se acepta como `equipo`.
+- **Equipo responsable y funcionario de campo:** en la página, con correo y contraseña; para llamar a la API, también con claves en `GEOWARN_KEYS="equipo:clave,campo:clave"`. El nombre anterior, `funcionario`, se acepta como `equipo`.
 - **Familia:** `casa:clave`, por ejemplo `483:ABCD-2345`. El servidor genera una clave distinta por casa; el equipo la consulta con `GET /api/v1/family/key/{id}`.
 
 | Ruta | Público | Familia | Campo | Equipo |
@@ -99,6 +100,12 @@ Se guardan en SQLite (`GEOWARN_DB`).
 | `POST /api/v1/families` | equipo | `{id_inmueble}` o `{nueva: {barrio, latitud, longitud}}` → `{id_inmueble, clave}` |
 
 El registro de cuentas (`/api/v1/auth/register`) está cerrado: responde `403` salvo con `ALLOW_REGISTRATION=true`.
+
+### `GET /api/v1/predictive/catastrophes`
+Solo equipo. Probabilidad de un evento por zona en 90 días, de mayor a menor `prioridad` (probabilidad × personas expuestas). Ver [prediccion-y-comunidad.md](prediccion-y-comunidad.md).
+
+- `comprobacion`: `comparaciones`, `estimado_pct` y `ocurrido_pct` de la prueba con la historia.
+- `zonas[]`: `id_zona`, `probabilidad_pct`, `veces_lo_normal`, `eventos_historicos`, `casas_expuestas`, `personas_expuestas`, `prioridad` y `orden_predictivo`.
 
 ### `GET /api/v1/prevention-plan`
 Plan por zona, solo con totales: `supuestos`, `meta` (antes y después), `medidas` (`reubicar`, `mitigar`, `vigilar`, `comunicar`) y `zonas` ordenadas por prioridad, cada una con su medida principal y justificación.
@@ -453,3 +460,26 @@ Retorna el historial auditable de notificaciones enviadas o simuladas.
   ]
 }
 ```
+
+---
+
+## 5. Auth Service (`services/auth` — Puerto `8004`)
+
+Cuentas en PostgreSQL con contraseña cifrada (bcrypt) y sesiones en Redis. Rol `funcionario` = equipo; rol `campo` = funcionario de campo.
+
+| Ruta | Qué hace |
+| :--- | :--- |
+| `GET /health` | Estado del servicio |
+| `POST /api/v1/auth/login` | `{email, password}`; deja las cookies `HttpOnly` |
+| `POST /api/v1/auth/refresh` | Renueva la sesión |
+| `POST /api/v1/auth/logout` | Cierra la sesión |
+| `GET /api/v1/auth/me` | Usuario de la sesión |
+| `POST /api/v1/auth/register` | Cerrado: `403 REGISTRATION_CLOSED`, salvo con `ALLOW_REGISTRATION=true` |
+
+## 6. Aligeo (asistente, en `services/ai-qvac`)
+
+- `POST /api/v1/aligeo/chat`: pregunta al asistente.
+- `GET /api/v1/aligeo/history/{role}/{sessionId}`: conversación guardada.
+- `POST /api/v1/aligeo/translate` y `/transcribe`: traducción y voz a texto.
+
+`POST /api/v1/analyze/predictive-viability` sigue en el servicio, pero la página ya no lo usa: dependía de la cuenta regresiva que se retiró de la predicción.

@@ -175,20 +175,23 @@ const STEPS: Record<Role, Step[]> = {
   publico: [
     ['🗺️', 'Mira tu zona', 'El mapa muestra las zonas con riesgo. Acércate con la rueda del ratón o los botones + y −, y pulsa una zona para saber más.'],
     ['🏠', 'Consulta tu casa', 'En la pestaña «Mi casa» escribe tu código. Verás tu nivel de riesgo y qué hacer.'],
-    ['📍', 'Avisa si falta algo', 'En «Reportar» marca en el mapa una casa o zona que no aparece. Es anónimo. En una emergencia, usa el botón rojo «SOS».'],
+    ['📍', 'Avisa si falta algo', 'En «Reportar» marca en el mapa una casa o zona que no aparece. Es anónimo.'],
+    ['🚨', 'Si hay una emergencia', 'Llama primero al 123. Luego pulsa «Emergencia» en el mapa, elige tu zona y toca «Alertar a mi zona». La línea verde muestra un camino de demostración.'],
     ['🛡️', 'Conoce el plan', 'En «Plan» verás qué zonas se atienden primero y por qué. No mostramos datos de las familias.'],
   ],
   familia: [
     ['🏠', 'Tu casa', 'En «Mi casa» ves tu nivel de riesgo, qué hacer y tu próxima visita. El mapa muestra solo tu casa.'],
     ['🕑', 'Tu historial', 'En «Historial» está lo que ha pasado en tu casa y en tu zona.'],
     ['🧳', '¿Piensas mudarte?', 'En «Mudarme» compara otras zonas o casas antes de decidir.'],
-    ['🆘', 'Si hay una emergencia', 'Pulsa «SOS» para llamar al 123 y avisar al equipo.'],
+    ['🆘', 'Si hay una emergencia', 'Llama primero al 123. Luego pulsa «Emergencia» en el mapa: puedes alertar a tu zona y avisar al equipo.'],
+    ['📻', 'Si se va el internet', 'En «Mi casa» están los pasos y tu punto de encuentro, que es de demostración. Imprime la ficha y, si quieres, inscríbete como voluntario.'],
   ],
   campo: [
     ['📋', 'Empieza por tu lista', 'En «Visitas» están primero las que agendaste y luego las casas por visitar, de la más a la menos urgente.'],
     ['📅', 'Registra o agenda', 'Debajo de cada casa o zona puedes registrar una visita hecha o agendar una futura. Sin internet también: se envía al volver la conexión.'],
     ['🗂️', 'Consulta lo anterior', 'En «Registros» están los eventos y las visitas, con buscador y filtros.'],
     ['📍', 'Ubica la casa', 'Pulsa una casa de la lista, o escribe su código en el buscador de arriba, y el mapa te lleva a ella.'],
+    ['📻', 'Comunidad', 'En «Comunidad» escribe el código que llega por SMS o radio, como GW ZI-04 ROJO OK. Allí también cierras alertas.'],
     ['🔎', 'Filtra tu recorrido', 'Elige tu barrio o localidad: el mapa te lleva allí y muestra solo esas casas.'],
   ],
   equipo: [
@@ -196,8 +199,9 @@ const STEPS: Record<Role, Step[]> = {
     ['🛡️', 'Revisa el plan', 'En «Plan» está el orden de las zonas, la medida de cada una y cuánto bajaría el riesgo.'],
     ['📋', 'Encuentra casas', 'En «Casas» filtra por barrio, zona o medida. También puedes buscar por código arriba.'],
     ['🗂️', 'Registros y reportes', 'En «Registros» está el histórico por zonas e inmuebles. Allí también apruebas los reportes ciudadanos.'],
-    ['🔑', 'Clave para una familia', 'Busca la casa, pulsa su ficha en el mapa y luego «Ver clave de la familia».'],
-    ['📊', 'Datos y alertas', 'En «Datos» están los indicadores, la lluvia y el envío de alertas de prueba.'],
+    ['🔑', 'Agregar una familia', 'En «Casas», abre «Agregar familia»: crea el código y la clave para que entre. Sirve para casas del mapa o nuevas.'],
+    ['📻', 'Comunidad', 'En «Comunidad» ves qué zonas preparar primero, los voluntarios y las fichas para imprimir. Las alertas activas salen arriba del panel.'],
+    ['📊', 'Datos y alertas', 'En «Datos» están los indicadores, la predicción, la lluvia y el envío de alertas de prueba.'],
   ],
 };
 
