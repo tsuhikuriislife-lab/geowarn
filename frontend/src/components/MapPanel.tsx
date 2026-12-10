@@ -16,7 +16,8 @@ import {
 } from '../utils/hazardStyles';
 import { startIncidents } from '../utils/incidentLayer';
 import { getIncidentEmoji, type HazardZone } from '../utils/incidents';
-import { createHouseIcon, getHouseSize } from '../utils/houseIcon';
+import { createCanvasHouse, createHouseIcon, getHouseSize, type HouseLayer } from '../utils/houseIcon';
+import { startWaves } from '../utils/waveLayer';
 import {
   getRiskLevel,
   getScore,
@@ -166,6 +167,7 @@ export function MapPanel({
   const mapRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const geoLayerRef = useRef<L.GeoJSON | null>(null);
+  const housesLayerRef = useRef<L.FeatureGroup | null>(null);
   const hasFittedInitialRef = useRef(false);
 
   const [basemap, setBasemap] = useState<BasemapKey>('esriLight');
@@ -187,12 +189,11 @@ export function MapPanel({
       center: [10.975, -74.795],
       zoom: 12,
       zoomControl: false,
+      // Zonas y casas comparten un lienzo; el margen evita huecos al arrastrar
+      renderer: L.canvas({ padding: 0.4 }),
     });
     L.control.zoom({ position: 'bottomright' }).addTo(map);
 
-    // Ondas bajo las zonas; casas encima de las zonas
-    map.createPane('zoneWaves').style.zIndex = '390';
-    map.getPane('zoneWaves')!.style.pointerEvents = 'none';
     const updateHouseSize = () =>
       map.getContainer().style.setProperty('--house-size', `${getHouseSize(map.getZoom())}px`);
     map.on('zoomend', updateHouseSize);
@@ -300,6 +301,7 @@ export function MapPanel({
     }).addTo(map);
 
     geoLayerRef.current = layer;
+    housesLayerRef.current?.bringToFront();
 
     if (!hasFittedInitialRef.current && layer.getBounds().isValid()) {
       map.fitBounds(layer.getBounds(), { padding: [24, 24] });
@@ -318,28 +320,39 @@ export function MapPanel({
       deslizamiento,
       incendio_forestal: incendioForestal,
     };
-    const group = L.layerGroup();
-    for (const house of houses.features) {
-      if (house.geometry.type !== 'Point') continue;
-      const level = getRiskLevel(house);
-      if (!enabled[String(house.properties?.tipo_amenaza)] || hiddenLevels.includes(level)) continue;
-      const [lng, lat] = house.geometry.coordinates;
-      L.marker([lat, lng], {
-        icon: createHouseIcon(level),
-        // Las de mayor prioridad quedan encima
-        zIndexOffset: (RISK_LEVELS.length - RISK_LEVELS.indexOf(level)) * 10000,
-        title: `${house.properties?.id_inmueble ?? 'Inmueble'} · prioridad ${RISK_LABELS[level].toLowerCase()}`,
-      })
-        .bindPopup(() => buildHousePopupHtml(house), { className: 'geowarn-popup' })
-        .addTo(group);
+    const group = L.featureGroup();
+    // De menor a mayor prioridad, para que las críticas queden encima
+    for (const level of [...RISK_LEVELS].reverse()) {
+      if (hiddenLevels.includes(level)) continue;
+      for (const house of houses.features) {
+        if (house.geometry.type !== 'Point' || getRiskLevel(house) !== level) continue;
+        if (!enabled[String(house.properties?.tipo_amenaza)]) continue;
+        const [lng, lat] = house.geometry.coordinates;
+        createCanvasHouse(house, [lat, lng], level).addTo(group);
+      }
     }
+    group.bindPopup((layer) => buildHousePopupHtml((layer as HouseLayer).house), {
+      className: 'geowarn-popup',
+    });
+    group.bindTooltip((layer) => {
+      const { house } = layer as HouseLayer;
+      const level = RISK_LABELS[getRiskLevel(house)].toLowerCase();
+      return `${escapeHtml(house.properties?.id_inmueble ?? 'Inmueble')} · prioridad ${level}`;
+    });
+    group.on('mouseover mouseout', (event) => {
+      const layer = event.propagatedFrom as HouseLayer;
+      layer.hovered = event.type === 'mouseover';
+      layer.redraw();
+    });
     group.addTo(map);
+    housesLayerRef.current = group;
     return () => {
       group.remove();
+      housesLayerRef.current = null;
     };
   }, [houses, riskPoints, hiddenLevels, inundacion, deslizamiento, incendioForestal]);
 
-  // Onda circular alrededor de las zonas críticas
+  // Ondas de las casas y zonas críticas
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -348,31 +361,19 @@ export function MapPanel({
       deslizamiento,
       incendio_forestal: incendioForestal,
     };
-    const group = L.layerGroup();
-    const renderer = L.svg({ pane: 'zoneWaves' });
-    for (const zone of zones) {
-      if (zoneRisks[zone.id]?.level !== 'critico' || !enabled[zone.tipo]) continue;
-      const bounds = L.geoJSON(zone.feature).getBounds();
-      const radius = bounds.getNorthWest().distanceTo(bounds.getSouthEast()) / 2;
-      for (const late of ['', ' late']) {
-        L.circle(bounds.getCenter(), {
-          radius,
-          renderer,
-          pane: 'zoneWaves',
-          interactive: false,
-          className: `zone-wave${late}`,
-          color: RISK_COLORS.critico,
-          weight: 2,
-          fillOpacity: 0.06,
-        }).addTo(group);
+    const criticalHouses: L.LatLng[] = [];
+    if (riskPoints && !hiddenLevels.includes('critico')) {
+      for (const house of houses?.features ?? []) {
+        if (house.geometry.type !== 'Point' || getRiskLevel(house) !== 'critico') continue;
+        if (!enabled[String(house.properties?.tipo_amenaza)]) continue;
+        criticalHouses.push(L.latLng(house.geometry.coordinates[1], house.geometry.coordinates[0]));
       }
     }
-    group.addTo(map);
-    return () => {
-      group.remove();
-      renderer.remove();
-    };
-  }, [zones, zoneRisks, inundacion, deslizamiento, incendioForestal]);
+    const criticalZones = zones
+      .filter((zone) => zoneRisks[zone.id]?.level === 'critico' && enabled[zone.tipo])
+      .map((zone) => L.geoJSON(zone.feature).getBounds());
+    return startWaves(map, criticalHouses, criticalZones);
+  }, [houses, zones, zoneRisks, riskPoints, hiddenLevels, inundacion, deslizamiento, incendioForestal]);
 
   // Simulación de emergencia: emojis que suben despacio dentro de cada zona visible
   useEffect(() => {

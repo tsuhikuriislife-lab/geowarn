@@ -137,7 +137,6 @@ body,
   padding: 6px;
   border-radius: 8px;
   border: 1px solid var(--border);
-  backdrop-filter: blur(6px);
 }
 
 .map-select {
@@ -217,7 +216,6 @@ button:disabled {
   border-radius: 8px;
   padding: 10px 12px;
   min-width: 215px;
-  backdrop-filter: blur(6px);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1134,7 +1132,6 @@ button:disabled {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 10px 12px;
-  backdrop-filter: blur(8px);
   box-shadow: 0 10px 25px rgba(16, 47, 47, 0.18);
   display: flex;
   flex-direction: column;
@@ -1262,10 +1259,8 @@ button:disabled {
 
 /* Ondas: cada una dura 2 s y hay dos desfasadas, así que nace una por segundo */
 .house-wave { position: absolute; width: calc(var(--house-size, 20px) * 2.4); height: calc(var(--house-size, 20px) * 2.4); margin: calc(var(--house-size, 20px) * -1.2) 0 0 calc(var(--house-size, 20px) * -1.2); border: 2px solid #d92d3a; border-radius: 50%; opacity: 0; pointer-events: none; animation: house-wave 2s ease-out infinite; }
-.house-wave.late, .zone-wave.late { animation-delay: 1s; }
+.house-wave.late { animation-delay: 1s; }
 @keyframes house-wave { 0% { transform: scale(0.3); opacity: 0; } 25% { opacity: 0.7; } 100% { transform: scale(1); opacity: 0; } }
-.zone-wave { opacity: 0; transform-box: fill-box; transform-origin: center; vector-effect: non-scaling-stroke; animation: zone-wave 2s ease-out infinite; }
-@keyframes zone-wave { 0% { transform: scale(0.75); opacity: 0; } 30% { opacity: 0.6; } 100% { transform: scale(1.15); opacity: 0; } }
 
 .house-popup { min-width: 200px; }
 .house-popup strong, .house-popup small { display: block; }
@@ -1283,8 +1278,8 @@ button:disabled {
 .simulate-banner { position: absolute; bottom: 24px; left: 50%; z-index: 600; transform: translateX(-50%); padding: 8px 16px; border-radius: 999px; background: #a81d2c; color: #ffffff; font-weight: 600; white-space: nowrap; pointer-events: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  .house-wave, .zone-wave { animation: none; opacity: 0.4; }
-  .house-wave.late, .zone-wave.late { display: none; }
+  .house-wave { animation: none; opacity: 0.4; }
+  .house-wave.late { display: none; }
   .incident-rise { opacity: 1; animation: none; }
   .incident-sway { animation: none; }
 }
