@@ -62,7 +62,6 @@ const VISION_STEP: Step = ['👁️', 'Guía para daltonismo', 'Pulsa el ojo de 
 const STEPS: Record<Role, Step[]> = {
   publico: [
     ['🗺️', 'Mira tu zona', 'El mapa muestra las zonas con riesgo. Acércate con la rueda del ratón o los botones + y −, y pulsa una zona para saber más.'],
-    COLORS_STEP,
     ['🏠', 'Consulta tu casa', 'En la pestaña «Mi casa» escribe tu código. Verás tu nivel de riesgo y qué hacer.'],
     ['🛡️', 'Conoce el plan', 'En «Plan» verás qué zonas se atienden primero y por qué. No mostramos datos de las familias.'],
   ],
@@ -70,14 +69,12 @@ const STEPS: Record<Role, Step[]> = {
     ['📋', 'Empieza por tu lista', 'En «Visitas» están las casas por visitar, de la más a la menos urgente, con el motivo.'],
     ['📍', 'Ubica la casa', 'Pulsa una casa de la lista, o escribe su código en el buscador de arriba, y el mapa te lleva a ella.'],
     ['🔎', 'Filtra tu recorrido', 'Elige tu barrio o localidad: el mapa te lleva allí y muestra solo esas casas.'],
-    COLORS_STEP,
   ],
   funcionario: [
     ['🗺️', 'Ubica lo urgente', 'Las zonas y casas críticas emiten ondas rojas. Pulsa una casa para ver su puntaje y qué lo sube.'],
     ['🛡️', 'Revisa el plan', 'En «Plan» está el orden de las zonas, la medida de cada una y cuánto bajaría el riesgo.'],
     ['📋', 'Encuentra casas', 'En «Casas» filtra por barrio, zona o medida. También puedes buscar por código arriba.'],
     ['📊', 'Datos y alertas', 'En «Datos» están los indicadores, la lluvia y el envío de alertas de prueba.'],
-    COLORS_STEP,
   ],
 };
 
@@ -136,7 +133,7 @@ function VisionGuide({ dark }: { dark: boolean }) {
 
 export function Tutorial({ role, dark, onClose }: { role: Role; dark: boolean; onClose: () => void }) {
   const [first, ...rest] = STEPS[role];
-  const steps = [first, PANEL_STEP, ...rest, BUTTONS_STEP, LAYERS_STEP, VISION_STEP];
+  const steps = [first, COLORS_STEP, PANEL_STEP, ...rest, BUTTONS_STEP, LAYERS_STEP, VISION_STEP];
   const [index, setIndex] = useState(0);
   const [emoji, title, text, guide] = steps[index];
   const last = index === steps.length - 1;
