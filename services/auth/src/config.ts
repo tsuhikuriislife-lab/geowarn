@@ -16,6 +16,8 @@ export interface AuthConfig {
   cookieSecure: boolean;
   cookieSameSite: CookieSameSite;
   seedDemoUsers: boolean;
+  /** Sin esto cualquiera podría crearse una cuenta del equipo. */
+  allowRegistration: boolean;
 }
 
 function parsePositiveInt(raw: string | undefined, fallback: number): number {
@@ -57,5 +59,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AuthConfig {
     cookieSecure: parseBoolean(env.COOKIE_SECURE, false),
     cookieSameSite,
     seedDemoUsers: parseBoolean(env.SEED_DEMO_USERS, true),
+    allowRegistration: parseBoolean(env.ALLOW_REGISTRATION, false),
   };
 }

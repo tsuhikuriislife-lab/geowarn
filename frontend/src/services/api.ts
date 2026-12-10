@@ -1,3 +1,4 @@
+import type { AddedHouse, CommunityBoardZone, CommunityZone, FamilyAccess } from '../types/community';
 import type {
   AiCraftAlertResponse,
   AiRiskBriefResponse,
@@ -11,8 +12,6 @@ import type {
   HistoricalEvent,
   NotificationRecord,
   PredictiveCatastropheResponse,
-  PredictiveViabilityResponse,
-  PredictiveZoneForecast,
   RainAlertZone,
   RainfallWarning,
   RiskSummary,
@@ -71,7 +70,7 @@ class HttpError extends Error {
 export const isUnauthorized = (error: unknown): boolean =>
   error instanceof HttpError && error.status === 401;
 
-const COOKIE_AUTH_SERVICES = [API_CONFIG.dataUrl, API_CONFIG.authUrl];
+const COOKIE_AUTH_SERVICES = [API_CONFIG.dataUrl, API_CONFIG.authUrl, API_CONFIG.notificationsUrl];
 // Solo en memoria cuando una familia entra con código de casa + clave.
 let accessKey = '';
 const SERVICIOS_CON_CLAVE = [API_CONFIG.dataUrl, API_CONFIG.notificationsUrl];
@@ -433,37 +432,6 @@ export async function loginFamily(house: string, key: string): Promise<{ role: R
   }
 }
 
-/** Registra un nuevo usuario (bcrypt en PostgreSQL + cookies HttpOnly + caché Redis). */
-export async function registerUser(payload: {
-  email: string;
-  password: string;
-  full_name: string;
-  role: 'equipo' | 'campo';
-}): Promise<{ user: AuthUser; role: Role } | { error: string }> {
-  accessKey = '';
-  try {
-    const apiRole = payload.role === 'equipo' ? 'funcionario' : 'campo';
-    const { user } = await fetchJson<{ user: { id: string; email: string; full_name: string; role: string } }>(
-      `${API_CONFIG.authUrl}/api/v1/auth/register`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ ...payload, role: apiRole }),
-      },
-      6000,
-      false
-    );
-    const normalizedRole = normalizeAuthRole(user.role);
-    return { user: { ...user, role: normalizedRole }, role: normalizedRole };
-  } catch (error) {
-    return {
-      error:
-        error instanceof HttpError && error.detail
-          ? error.detail
-          : 'No se pudo completar el registro.',
-    };
-  }
-}
-
 /** Verifica si existe una sesión activa vía cookie HttpOnly (y rota token si expiró). */
 export async function checkSession(): Promise<AuthUser | null> {
   try {
@@ -541,6 +509,7 @@ export async function requestAiRiskBrief(payload: {
   );
   return {
     source: 'live',
+    isTemplate: res.runtime_mode === 'stub',
     model: String(res.model_id ?? res.model ?? 'qvac-psy'),
     summary: String(res.summary ?? res.brief ?? 'Resumen generado por QVAC Psy.'),
     recommendations: Array.isArray(res.recommendations)
@@ -573,7 +542,7 @@ export async function requestAiCraftAlert(payload: {
           personas_discapacidad: 0,
           language: 'es',
         },
-        action_instructions: `Desplazarse con calma al punto de encuentro comunitario de ${payload.nombre_zona}.`,
+        action_instructions: 'el que indica tu ficha familiar, lejos de la zona de riesgo',
       }),
     },
     45000
@@ -809,36 +778,41 @@ export function fetchPredictiveCatastrophes(): Promise<PredictiveCatastropheResp
   );
 }
 
-/** Consejo de viabilidad generado con QVAC Psy para apoyar la decisión del funcionario. */
-export function requestAiPredictiveViability(
-  zone: PredictiveZoneForecast
-): Promise<PredictiveViabilityResponse> {
-  return fetchJson<PredictiveViabilityResponse>(
-    `${API_CONFIG.aiUrl}/api/v1/analyze/predictive-viability`,
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        zone_id: zone.id_zona,
-        zone_name: zone.nombre_zona,
-        hazard_type: zone.tipo_amenaza,
-        zone_level: zone.nivel_zona,
-        mean_interval_days: zone.promedio_dias_separacion,
-        std_interval_days: zone.desviacion_estandar_dias,
-        days_since_last_event: zone.dias_desde_ultimo_evento,
-        estimated_days_remaining: zone.dias_estimados_siguiente,
-        estimated_next_date: zone.fecha_estimada_siguiente,
-        catastrophe_probability: zone.probabilidad_catastrofe,
-        recommended_measure: zone.medida_predictiva,
-        temporary_relocation_priority: zone.reubicacion_temporal_prioritaria,
-        houses_to_relocate_temporarily: zone.inmuebles_reubicacion_temporal,
-        people_protected_first: zone.personas_protegidas_temporal,
-        vulnerable_in_critical: zone.vulnerables_en_critico,
-        local_approved_reports: zone.reportes_locales_aprobados,
-        local_pending_reports: zone.reportes_locales_pendientes,
-        plan_cost_cop: zone.costos_referencia.plan,
-        relocate_all_cost_cop: zone.costos_referencia.reubicar_todo,
-      }),
-    },
-    45000
-  );
+// ---- Comunidad y familias ----
+
+export const fetchCommunity = (): Promise<CommunityBoardZone[]> => fetchJson<CommunityBoardZone[]>(`${DATA}/community`, undefined, 8000);
+
+export const fetchCommunityZone = (id: string): Promise<CommunityZone> =>
+  fetchJson<CommunityZone>(`${DATA}/community/zones/${encodeURIComponent(id)}`, undefined, 8000);
+
+/** Devuelve un mensaje de error, o null si se registró. */
+export async function sendCommunityCode(codigo: string, simulacro: boolean): Promise<string | null> {
+  try {
+    await send('POST', '/community/codes', { codigo, simulacro });
+    return null;
+  } catch (error) {
+    return isRejected(error)
+      ? 'Código no válido. Escríbelo así: GW ZI-04 ROJO OK'
+      : 'No hay conexión con el servidor. Anótalo en papel e inténtalo después.';
+  }
+}
+
+export const closeCommunityZone = (id: string): Promise<boolean> =>
+  succeeds(send('POST', `/community/zones/${encodeURIComponent(id)}/close`, {}));
+
+export const fetchAddedHouses = (): Promise<AddedHouse[]> => fetchJson<AddedHouse[]>(`${DATA}/families`, undefined, 5000);
+
+export async function addFamily(
+  body: { id_inmueble: string } | { nueva: { barrio: string; latitud: number; longitud: number } }
+): Promise<FamilyAccess | { error: string }> {
+  try {
+    return await fetchJson<FamilyAccess>(`${DATA}/families`, { method: 'POST', body: JSON.stringify(body) }, 8000);
+  } catch (error) {
+    return {
+      error:
+        error instanceof HttpError && (error.status === 404 || error.status === 422) && typeof error.detail === 'string'
+          ? error.detail
+          : 'No se pudo agregar la familia. Inténtalo de nuevo.',
+    };
+  }
 }

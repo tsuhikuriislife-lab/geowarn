@@ -6,12 +6,14 @@ import time
 from collections import defaultdict, deque
 from collections.abc import Callable
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
 from app.family import (
+    added_property,
     build_records,
     family_home,
     family_key,
@@ -69,6 +71,7 @@ def build_records_router(
     store: RecordStore,
     require_loaded: Callable[[], Any],
     identify: Callable[[str | None, str | None], Identidad | None],
+    samples_dir: Path,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/v1")
     recent_reports: dict[str, deque[float]] = defaultdict(deque)
@@ -108,7 +111,7 @@ def build_records_router(
         known = (
             loaded.dataset.zonas_amenaza
             if visit.tipo == "zona"
-            else {p["id_inmueble"] for p in loaded.property_plan}
+            else {p["id_inmueble"] for p in loaded.property_plan + store.added_houses()}
         )
         if visit.objetivo not in known:
             raise HTTPException(422, "Esa casa o zona no existe.")
@@ -158,18 +161,24 @@ def build_records_router(
     def get_family_home(identity: Identidad = Depends(family)) -> dict[str, Any]:
         loaded = require_loaded()
         house = str(identity[1])
+        added = next((h for h in store.added_houses() if h["id_inmueble"] == house), None)
+        houses = loaded.property_plan
+        if added:
+            houses = [added_property(loaded.dataset, loaded.prevention_plan, added)]
         found = family_home(
-            loaded.dataset, loaded.prevention_plan, loaded.property_plan, house,
+            loaded.dataset, loaded.prevention_plan, houses, house,
             store.visits(), store.visit_changes(), store.alerts(house),
         )
         if found is None:
             raise HTTPException(404, "No encontramos tu casa.")
+        found["casa"]["por_evaluar"] = added is not None
         return found
 
     @router.get("/family/key/{property_id}", tags=["family"], dependencies=[Depends(team)])
     def get_family_key(property_id: str) -> dict[str, str]:
         wanted = normalize_property_id(property_id)
-        if not any(p["id_inmueble"] == wanted for p in require_loaded().property_plan):
+        known = require_loaded().property_plan + store.added_houses()
+        if not any(p["id_inmueble"] == wanted for p in known):
             raise HTTPException(404, "No encontramos esa casa.")
         return {"id_inmueble": wanted, "clave": family_key(store.family_secret(), wanted)}
 
@@ -181,7 +190,7 @@ def build_records_router(
     @router.get("/alerts", tags=["alerts"], dependencies=[Depends(crew)])
     def get_alerts() -> list[dict[str, Any]]:
         loaded = require_loaded()
-        barrios = {p["id_inmueble"]: p["barrio"] for p in loaded.property_plan}
+        barrios = {p["id_inmueble"]: p["barrio"] for p in loaded.property_plan + store.added_houses()}
         return [{**a, "barrio": barrios.get(a["id_inmueble"], "")} for a in store.alerts()]
 
     @router.post("/alerts/{alert_id}/resolve", tags=["alerts"], dependencies=[Depends(crew)])
@@ -221,4 +230,10 @@ def build_records_router(
             raise HTTPException(404, "No encontramos ese reporte.")
         return {"estado": decision.estado}
 
-    return router
+    from app.community_api import build_community_router  # usa modelos de este módulo
+
+    community = build_community_router(store, require_loaded, only, samples_dir)
+    whole = APIRouter()
+    whole.include_router(router)
+    whole.include_router(community)
+    return whole

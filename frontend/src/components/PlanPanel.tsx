@@ -109,20 +109,6 @@ export function PlanPanel({ plan, predictive, onSelectZone, houses, onSelectHous
       </div>
 
       <div className="zone-list-head"><strong>Orden de atención</strong></div>
-      {predictive && predictive.resumen.zonas_reubicacion_temporal_prioritaria > 0 && (
-        <div className="predictive-plan-banner" role="status">
-          <strong>
-            Primero las vidas, luego lo material ({predictive.resumen.zonas_reubicacion_temporal_prioritaria}{' '}
-            zonas con ventana insuficiente)
-          </strong>
-          <small>
-            El modelo predictivo recomienda reubicar temporalmente únicamente las{' '}
-            {n(predictive.resumen.inmuebles_reubicacion_temporal)} viviendas en riesgo crítico y alto
-            ({n(predictive.resumen.personas_protegidas_primero)} personas) antes de iniciar obras de
-            mitigación. Las viviendas en riesgo medio o bajo no se reubican.
-          </small>
-        </div>
-      )}
       {(houses || predictive) && (
         <div className="order-switch" role="group" aria-label="Ordenar por">
           <button
@@ -161,7 +147,9 @@ export function PlanPanel({ plan, predictive, onSelectZone, houses, onSelectHous
       <p className="zone-intro">
         {showHouses
           ? 'Primero las casas a reubicar; dentro de cada medida, de mayor a menor riesgo.'
-          : 'Primero las zonas con más proporción de casas críticas y más personas vulnerables en ellas.'}
+          : orderByPrediction
+            ? 'Primero las zonas donde un nuevo evento en los próximos 90 días podría afectar a más personas.'
+            : 'Primero las zonas con más proporción de casas críticas y más personas vulnerables en ellas.'}
       </p>
       {showHouses ? (
         <>
@@ -201,19 +189,12 @@ export function PlanPanel({ plan, predictive, onSelectZone, houses, onSelectHous
                   <strong>{z.nombre_zona}</strong>
                   <small>
                     {getHazardLabel(z.tipo_amenaza)} ·{' '}
-                    {pred?.reubicacion_temporal_prioritaria
-                      ? 'Reubicación temporal primero'
-                      : MEASURE_INFO[z.medida_principal].label}
-                    {pred ? ` · Prob. ${pred.probabilidad_pct}% (${pred.dias_estimados_siguiente}d)` : ''}
+                    {MEASURE_INFO[z.medida_principal].label}
+                    {pred ? ` · ${pred.probabilidad_pct}% en 90 días` : ''}
                   </small>
                 </span>
                 <span className={`zone-badge tone-${z.nivel_zona}`}>{RISK_LABELS[z.nivel_zona]}</span>
               </summary>
-              {pred && (
-                <p className="predictive-plan-msg" style={{ marginBottom: 8 }}>
-                  <strong>Modelo predictivo:</strong> {pred.recomendacion_plan}
-                </p>
-              )}
               <p>{z.justificacion}</p>
               <ul className="plan-measures">
                 {MEASURES.filter((m) => z.medidas[m].inmuebles > 0).map((m) => (

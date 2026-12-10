@@ -102,13 +102,14 @@ class InMemoryTokenStore implements TokenStore {
   async close(): Promise<void> {}
 }
 
-async function createTestApp() {
+async function createTestApp(env: Record<string, string> = {}) {
   const config = loadConfig({
     PORT: '8004',
     JWT_ACCESS_SECRET: 'test-access-secret',
     JWT_REFRESH_SECRET: 'test-refresh-secret',
     BCRYPT_ROUNDS: '4',
     SEED_DEMO_USERS: 'true',
+    ...env,
   });
   const users = new InMemoryUserRepository();
   const tokens = new InMemoryTokenStore();
@@ -133,8 +134,20 @@ describe('GeoWarn Auth Service', () => {
     expect(res.body.security.cookies).toBe('HttpOnly');
   });
 
-  it('registers a user with bcrypt hash, sets HttpOnly access+refresh cookies, and verifies /me', async () => {
+  it('does not let anyone create an account unless it is allowed', async () => {
     const { app, users } = await createTestApp();
+    const res = await request(app).post('/api/v1/auth/register').send({
+      email: 'intruso@example.com',
+      password: 'PasswordSegura123',
+      full_name: 'Intruso',
+      role: 'funcionario',
+    });
+    expect(res.status).toBe(403);
+    expect(await users.findByEmail('intruso@example.com')).toBeNull();
+  });
+
+  it('registers a user with bcrypt hash, sets HttpOnly access+refresh cookies, and verifies /me', async () => {
+    const { app, users } = await createTestApp({ ALLOW_REGISTRATION: 'true' });
 
     const registerRes = await request(app).post('/api/v1/auth/register').send({
       email: 'ana@territorio.gov.co',

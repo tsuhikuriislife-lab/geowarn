@@ -263,6 +263,21 @@ describe("Protección de los avisos", () => {
     }
   });
 
+  it("con el inicio de sesión por cookie también se puede avisar", async () => {
+    const cookies: Array<string | undefined> = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      cookies.push((init.headers as Record<string, string>).Cookie);
+      return Response.json({ rol: "equipo", features: [] });
+    });
+    const { app } = createApp({ config });
+    const res = await supertest(app)
+      .post("/api/v1/notifications/auto-dispatch")
+      .set("Cookie", "otra=1; geowarn_access_token=abc")
+      .send({ zone_id: "ZI-01", severity: "alta", limit: 5 });
+    expect(res.status).toBe(200);
+    expect(cookies).toEqual(["geowarn_access_token=abc", "geowarn_access_token=abc"]);
+  });
+
   it("solo salta el modo de prueba hacia Mailpit o esta máquina", () => {
     const live = (host: string) => loadConfig({ SMTP_HOST: host, SMTP_ALWAYS_SEND: "true" }).smtp.alwaysSend;
     expect(live("mailpit")).toBe(true);

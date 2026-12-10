@@ -74,5 +74,5 @@ export interface MapMark {
   lat: number;
   lng: number;
   label: string;
-  kind: 'elegido' | 'pendiente' | 'aprobado';
+  kind: 'elegido' | 'pendiente' | 'aprobado' | 'encuentro';
 }

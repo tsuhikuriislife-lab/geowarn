@@ -515,7 +515,7 @@ export function MapPanel({
         L.marker([lat, lng], {
           title: label,
           zIndexOffset: 70000,
-          icon: L.divIcon({ className: `map-mark is-${kind}`, iconSize: [30, 30], html: kind === 'elegido' ? '📍' : '❔' }),
+          icon: L.divIcon({ className: `map-mark is-${kind}`, iconSize: [30, 30], html: kind === 'elegido' ? '📍' : kind === 'encuentro' ? '🏁' : '❔' }),
         }).bindPopup(escapeHtml(label), { className: 'geowarn-popup', maxWidth: 240 })
       )
     ).addTo(map);

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Info, Printer, Search } from 'lucide-react';
+import type { CommunityZone } from '../types/community';
 import type { PublicProperty } from '../types/plan';
 import { FamilySheet } from './FamilySheet';
 import { getHazardLabel } from '../utils/hazardStyles';
@@ -12,18 +13,18 @@ interface PublicHousePanelProps {
 }
 
 /** Nivel de riesgo de una casa y qué hacer. */
-export function HouseCard({ result }: { result: PublicProperty }) {
+export function HouseCard({ result, community }: { result: PublicProperty; community?: CommunityZone | null }) {
   return (
     <div className="audit-card" role="status">
       <div className="card-header">
         <strong>{result.id_inmueble}</strong>
-        <span className={`zone-badge tone-${result.nivel_riesgo}`}>Riesgo: {riskName(result.nivel_riesgo)}</span>
+        <span className={`zone-badge tone-${result.nivel_riesgo}`}>{result.por_evaluar ? `Por evaluar · zona en riesgo ${riskName(result.nivel_riesgo)}` : `Riesgo: ${riskName(result.nivel_riesgo)}`}</span>
       </div>
       <p className="zone-intro">Amenaza: {getHazardLabel(result.tipo_amenaza).toLowerCase()} · {result.nombre_zona}</p>
       <strong>Qué hacer</strong>
       <ul className="advice">{result.que_hacer.map((tip) => <li key={tip}>{tip}</li>)}</ul>
       <button type="button" className="btn-sm" onClick={() => window.print()}><Printer size={14} /> Imprimir ficha</button>
-      <FamilySheet house={result} />
+      <FamilySheet house={result} community={community} />
     </div>
   );
 }

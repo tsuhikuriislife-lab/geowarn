@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { ZodError } from "zod";
+import { credentialHeaders, sessionToken } from "../auth.js";
 import type { NotificationService } from "../services/notificationService.js";
 import { listAlertTemplates } from "../templates.js";
 import {
@@ -61,7 +62,7 @@ export function createNotificationsRouter(service: NotificationService): Router 
 
       const summary = await service.autoDispatch(
         parsed.data,
-        req.get("X-GeoWarn-Key"),
+        credentialHeaders(req.get("X-GeoWarn-Key"), sessionToken(req.get("Cookie"))),
       );
       res.status(200).json(summary);
     } catch (error) {

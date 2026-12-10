@@ -23,22 +23,14 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
 interface LoginDialogProps {
   onLogin: (email: string, password: string) => Promise<string | null>;
   onFamilyLogin: (house: string, key: string) => Promise<string | null>;
-  onRegister: (payload: {
-    email: string;
-    password: string;
-    full_name: string;
-    role: 'equipo' | 'campo';
-  }) => Promise<string | null>;
   onClose: () => void;
 }
 
-/** Modal de inicio de sesión (cookies HttpOnly + JWT + Redis, o clave familiar) y registro. */
-export function LoginDialog({ onLogin, onFamilyLogin, onRegister, onClose }: LoginDialogProps) {
-  const [mode, setMode] = useState<'login' | 'register' | 'familia'>('login');
+/** Modal de inicio de sesión (correo y contraseña, o clave de la casa). */
+export function LoginDialog({ onLogin, onFamilyLogin, onClose }: LoginDialogProps) {
+  const [mode, setMode] = useState<'login' | 'familia'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [fullName, setFullName] = useState('');
-  const [role, setRole] = useState<'equipo' | 'campo'>('campo');
   const [house, setHouse] = useState('');
   const [familyKey, setFamilyKey] = useState('');
   const [error, setError] = useState('');
@@ -46,7 +38,7 @@ export function LoginDialog({ onLogin, onFamilyLogin, onRegister, onClose }: Log
 
   return (
     <Modal
-      title={mode === 'register' ? 'Crear cuenta' : mode === 'familia' ? 'Acceso para familias' : 'Entrar'}
+      title={mode === 'familia' ? 'Acceso para familias' : 'Entrar'}
       onClose={onClose}
     >
       <div className="order-switch" role="group" aria-label="Tipo de acceso">
@@ -70,16 +62,6 @@ export function LoginDialog({ onLogin, onFamilyLogin, onRegister, onClose }: Log
         >
           Soy familia
         </button>
-        <button
-          type="button"
-          aria-pressed={mode === 'register'}
-          onClick={() => {
-            setMode('register');
-            setError('');
-          }}
-        >
-          Registrarse
-        </button>
       </div>
 
       <form
@@ -91,14 +73,7 @@ export function LoginDialog({ onLogin, onFamilyLogin, onRegister, onClose }: Log
           const err =
             mode === 'familia'
               ? await onFamilyLogin(house.trim(), familyKey.trim())
-              : mode === 'login'
-                ? await onLogin(email.trim(), password)
-                : await onRegister({
-                    email: email.trim(),
-                    password,
-                    full_name: fullName.trim(),
-                    role,
-                  });
+              : await onLogin(email.trim(), password);
           setError(err ?? '');
           setBusy(false);
         }}
@@ -145,20 +120,6 @@ export function LoginDialog({ onLogin, onFamilyLogin, onRegister, onClose }: Log
               Para el equipo responsable de la prevención del riesgo y los funcionarios de campo.
             </p>
 
-            {mode === 'register' && (
-              <label className="form-field">
-                <span>Nombre completo</span>
-                <input
-                  type="text"
-                  required
-                  minLength={2}
-                  placeholder="Ej. Ana Gómez"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                />
-              </label>
-            )}
-
             <label className="form-field">
               <span>Correo electrónico</span>
               <input
@@ -166,7 +127,7 @@ export function LoginDialog({ onLogin, onFamilyLogin, onRegister, onClose }: Log
                 required
                 autoFocus
                 autoComplete="email"
-                placeholder="funcionario@geowarn.local"
+                placeholder="tu correo"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
@@ -177,26 +138,12 @@ export function LoginDialog({ onLogin, onFamilyLogin, onRegister, onClose }: Log
               <input
                 type="password"
                 required
-                minLength={mode === 'register' ? 8 : 1}
-                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                placeholder={mode === 'register' ? 'Mínimo 8 caracteres' : '••••••••'}
+                autoComplete="current-password"
+                placeholder="••••••••"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
             </label>
-
-            {mode === 'register' && (
-              <label className="form-field">
-                <span>Rol</span>
-                <select
-                  value={role}
-                  onChange={(e) => setRole(e.target.value as 'equipo' | 'campo')}
-                >
-                  <option value="campo">Funcionario de campo</option>
-                  <option value="equipo">Equipo de prevención</option>
-                </select>
-              </label>
-            )}
 
             <div className="button-row">
               <button
@@ -204,15 +151,9 @@ export function LoginDialog({ onLogin, onFamilyLogin, onRegister, onClose }: Log
                 className="btn-sm btn-primary"
                 disabled={busy || !email.trim() || !password}
               >
-                {busy ? 'Verificando…' : mode === 'login' ? 'Entrar' : 'Crear cuenta'}
+                {busy ? 'Verificando…' : 'Entrar'}
               </button>
             </div>
-
-            {mode === 'login' && (
-              <small style={{ opacity: 0.75 }}>
-                Cuentas demo: <code>funcionario@geowarn.local</code> o <code>campo@geowarn.local</code> · Clave: <code>GeoWarn2026!</code>
-              </small>
-            )}
           </>
         )}
 

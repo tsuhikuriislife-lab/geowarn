@@ -31,6 +31,16 @@ Para el diseño detallado, diagramas y decisiones técnicas, consulta:
 | 3. Plan por zona | Pestaña «Plan» y `entregables/plan_prevencion.csv` |
 | 4. Integración | `entregables/Documento_de_integracion_GeoWarn.pdf` (y `.docx`) |
 
+### Innovación: predice, prepara y actúa sin internet
+
+La inteligencia trabaja antes de la emergencia; durante la emergencia, trabaja la comunidad.
+
+1. **Predice:** estima la probabilidad de un nuevo evento en 90 días y ordena las zonas. Comprobado con la historia 2019-2026 (1.302 comparaciones): estimó 17,3 % y ocurrió 17,8 %.
+2. **Prepara:** la pestaña «Comunidad» da a cada zona un punto de encuentro, señales de silbato y una ficha para imprimir.
+3. **Actúa:** un código corto por SMS o radio, como `GW ZI-04 ROJO OK`, actualiza el tablero.
+
+Los puntos de encuentro y las casas centinela son **ficticios, solo para la demostración**. La página no envía ni recibe SMS: el equipo o campo escribe el código recibido.
+
 **Bonus:** alertas por zona y a hogares (simuladas), aviso por lluvia, ficha imprimible, costeo, construcciones nuevas, agenda de visitas, vista para familias, reportes ciudadanos y avisos de emergencia.
 
 ---

@@ -31,6 +31,7 @@ export function createApp(deps: AppDependencies = {}): {
   app.use(
     cors({
       origin: config.corsOrigins.includes("*") ? true : config.corsOrigins,
+      credentials: true,
     }),
   );
   app.use(express.json({ limit: "2mb" }));

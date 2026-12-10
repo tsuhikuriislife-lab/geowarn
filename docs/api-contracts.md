@@ -84,6 +84,18 @@ Se guardan en SQLite (`GEOWARN_DB`).
 ### Historial
 `GET /api/v1/family/home`, `/history/zone/{id}` y `/history/property/{id}` nunca incluyen integrantes del hogar, notas de las visitas ni visitas a otras casas.
 
+### Comunidad y familias
+| Ruta | Quién | Qué hace |
+| :--- | :--- | :--- |
+| `GET /api/v1/community` | equipo, campo | Zonas por predicción, con plan y estado (campo no ve las casas centinela) |
+| `GET /api/v1/community/zones/{id}` | público | Qué hacer en la zona, sin mencionar casas |
+| `POST /api/v1/community/codes` | equipo, campo | `{codigo, simulacro}`; `422` si el código no es válido |
+| `POST /api/v1/community/zones/{id}/close` | equipo, campo | Cierra la alerta de la zona |
+| `GET /api/v1/families` | equipo, campo | Casas agregadas |
+| `POST /api/v1/families` | equipo | `{id_inmueble}` o `{nueva: {barrio, latitud, longitud}}` → `{id_inmueble, clave}` |
+
+El registro de cuentas (`/api/v1/auth/register`) está cerrado: responde `403` salvo con `ALLOW_REGISTRATION=true`.
+
 ### `GET /api/v1/prevention-plan`
 Plan por zona, solo con totales: `supuestos`, `meta` (antes y después), `medidas` (`reubicar`, `mitigar`, `vigilar`, `comunicar`) y `zonas` ordenadas por prioridad, cada una con su medida principal y justificación.
 

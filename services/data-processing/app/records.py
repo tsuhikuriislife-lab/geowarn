@@ -34,6 +34,16 @@ CREATE TABLE IF NOT EXISTS avisos (
     id TEXT PRIMARY KEY, id_inmueble TEXT NOT NULL, mensaje TEXT NOT NULL, estado TEXT NOT NULL,
     creado TEXT NOT NULL, atendido TEXT NOT NULL DEFAULT ''
 );
+-- Último código de centinela de cada zona; sin fila, la zona está sin confirmar
+CREATE TABLE IF NOT EXISTS centinelas (
+    id_zona TEXT PRIMARY KEY, nivel TEXT NOT NULL, ruta TEXT NOT NULL,
+    simulacro INTEGER NOT NULL, rol TEXT NOT NULL, creado TEXT NOT NULL
+);
+-- Casas que agregó el equipo y no vienen en los datos del reto
+CREATE TABLE IF NOT EXISTS casas (
+    id_inmueble TEXT PRIMARY KEY, id_zona TEXT NOT NULL, barrio TEXT NOT NULL,
+    latitud REAL NOT NULL, longitud REAL NOT NULL, creado TEXT NOT NULL
+);
 """
 
 
@@ -165,3 +175,30 @@ class RecordStore:
                 (ahora(), alert_id),
             )
         )
+
+    def zone_states(self) -> dict[str, dict[str, Any]]:
+        rows = self.query("SELECT * FROM centinelas")
+        return {r["id_zona"]: {**r, "simulacro": bool(r["simulacro"])} for r in rows}
+
+    def set_zone_state(self, code: dict[str, str], simulacro: bool, rol: str) -> dict[str, Any]:
+        self.query(
+            "INSERT OR REPLACE INTO centinelas VALUES (?, ?, ?, ?, ?, ?)",
+            (code["id_zona"], code["nivel"], code["ruta"], int(simulacro), rol, ahora()),
+        )
+        return self.zone_states()[code["id_zona"]]
+
+    def clear_zone_state(self, id_zona: str) -> None:
+        self.query("DELETE FROM centinelas WHERE id_zona = ?", (id_zona,))
+
+    def added_houses(self) -> list[dict[str, Any]]:
+        return self.query("SELECT * FROM casas ORDER BY id_inmueble")
+
+    def add_house(self, highest: int, id_zona: str, house: dict[str, Any]) -> str:
+        """Le da el código siguiente al más alto que exista."""
+        last = max([highest, *(int(h["id_inmueble"][4:]) for h in self.added_houses())])
+        property_id = f"INM-{last + 1:05d}"
+        self.query(
+            "INSERT INTO casas VALUES (?, ?, ?, ?, ?, ?)",
+            (property_id, id_zona, house["barrio"], house["latitud"], house["longitud"], ahora()),
+        )
+        return property_id
