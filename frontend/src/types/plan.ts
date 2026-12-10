@@ -15,6 +15,14 @@ export const MEASURE_INFO: Record<Measure, { label: string; emoji: string; hint:
 export type LevelCounts = Record<RiskLevel, number>;
 export type MeasureCounts = Record<Measure, { inmuebles: number; personas: number }>;
 
+/** Pesos colombianos, con precios ficticios de referencia. */
+export interface PlanCosts {
+  plan: number;
+  canalizacion: number;
+  casas_a_intervenir: number;
+  reubicar_todo: number;
+}
+
 export interface ZonePlan {
   orden: number;
   id_zona: string;
@@ -31,6 +39,7 @@ export interface ZonePlan {
   despues: LevelCounts & { sin_exposicion: number };
   criticos_que_bajan: number;
   vulnerables_en_critico: number;
+  costos: PlanCosts;
 }
 
 export interface PreventionPlan {
@@ -50,6 +59,7 @@ export interface PreventionPlan {
     despues: LevelCounts & { sin_exposicion: number };
   };
   medidas: MeasureCounts;
+  costos: PlanCosts & { criticos_sin_canalizar: number; supuestos: string[] };
   zonas: ZonePlan[];
 }
 
@@ -69,6 +79,7 @@ export interface HouseFilter {
   tipo_amenaza: string;
   nivel_riesgo: string;
   medida: string;
+  construccion: string;
 }
 
 export const EMPTY_FILTER: HouseFilter = {
@@ -78,4 +89,5 @@ export const EMPTY_FILTER: HouseFilter = {
   tipo_amenaza: '',
   nivel_riesgo: '',
   medida: '',
+  construccion: '',
 };

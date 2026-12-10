@@ -51,6 +51,16 @@ services:
       - geowarn-net
     restart: unless-stopped
 
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: geowarn-mailpit
+    ports:
+      - "${MAILPIT_SMTP_PORT:-1025}:1025"
+      - "${MAILPIT_UI_PORT:-8025}:8025"
+    networks:
+      - geowarn-net
+    restart: unless-stopped
+
   notifications:
     build:
       context: ./services/notifications
@@ -62,11 +72,14 @@ services:
       PORT: "8003"
       DRY_RUN: "${DRY_RUN:-true}"
       SAMPLES_DIR: /data/samples
-      SMTP_HOST: "${SMTP_HOST:-smtp.example.com}"
-      SMTP_PORT: "${SMTP_PORT:-587}"
+      DATA_API_URL: "${DATA_API_URL:-http://data-processing:8001}"
+      SMTP_HOST: "${SMTP_HOST:-mailpit}"
+      SMTP_PORT: "${SMTP_PORT:-1025}"
       SMTP_USER: "${SMTP_USER:-}"
       SMTP_PASS: "${SMTP_PASS:-}"
       SMTP_FROM: "${SMTP_FROM:-alerts@geowarn.local}"
+      SMTP_ALWAYS_SEND: "${SMTP_ALWAYS_SEND:-true}"
+      MAILPIT_UI_URL: "${MAILPIT_UI_URL:-http://localhost:8025}"
       TWILIO_ACCOUNT_SID: "${TWILIO_ACCOUNT_SID:-}"
       TWILIO_AUTH_TOKEN: "${TWILIO_AUTH_TOKEN:-}"
       TWILIO_SMS_FROM: "${TWILIO_SMS_FROM:-+15550000000}"
@@ -75,6 +88,8 @@ services:
       WHATSAPP_PHONE_NUMBER_ID: "${WHATSAPP_PHONE_NUMBER_ID:-}"
       CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}"
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+    depends_on:
+      - mailpit
     volumes:
       - "${SAMPLES_DIR:-./sample_datos_reto_prevencion (1)}:/data/samples:ro"
     networks:

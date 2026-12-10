@@ -2,6 +2,7 @@ import cors from "cors";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import { loadConfig, type AppConfig } from "./config.js";
 import { createProviderRegistry, type ProviderRegistry } from "./providers/index.js";
+import { createRoleLookup, requireStaff, type RoleLookup } from "./auth.js";
 import { createHealthRouter } from "./routes/health.js";
 import { createNotificationsRouter } from "./routes/notifications.js";
 import { NotificationService } from "./services/notificationService.js";
@@ -11,6 +12,7 @@ export interface AppDependencies {
   config?: AppConfig;
   providers?: ProviderRegistry;
   auditLog?: AuditLogStore;
+  roleLookup?: RoleLookup;
 }
 
 export function createApp(deps: AppDependencies = {}): {
@@ -34,7 +36,8 @@ export function createApp(deps: AppDependencies = {}): {
   app.use(express.json({ limit: "2mb" }));
 
   app.use("/health", createHealthRouter(service));
-  app.use("/api/v1/notifications", createNotificationsRouter(service));
+  const staffOnly = requireStaff(deps.roleLookup ?? createRoleLookup(config.dataApiUrl));
+  app.use("/api/v1/notifications", staffOnly, createNotificationsRouter(service));
 
   // 404 handler in GeoWarn standard error format
   app.use((req: Request, res: Response) => {

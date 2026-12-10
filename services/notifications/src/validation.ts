@@ -185,7 +185,6 @@ export const broadcastSchema = z.object({
   zone_id: z.string().trim().optional(),
   template_id: z.string().trim().optional(),
   template_vars: templateVarsSchema,
-  override_consent_for_critical: z.boolean().optional().default(false),
   recipients: z
     .array(broadcastRecipientSchema)
     .min(1, "recipients must contain at least one entry")
@@ -220,6 +219,15 @@ export const historyQuerySchema = z.object({
       if (!Number.isFinite(parsed) || parsed < 1) return 100;
       return Math.min(parsed, 1000);
     }),
+});
+
+export const autoDispatchSchema = z.object({
+  zone_id: z.string().trim().min(1).max(32).optional(),
+  severity: severitySchema,
+  subject: z.string().trim().max(200).optional(),
+  message: z.string().trim().min(1).max(4000).optional(),
+  hazard_type: z.string().trim().max(64).optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional().default(25),
 });
 
 export type ValidatedHistoryQuery = {

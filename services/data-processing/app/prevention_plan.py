@@ -11,6 +11,7 @@ from collections import Counter, defaultdict
 from typing import Any, Literal
 
 from app.cleaning import CleanedDataset
+from app.plan_costs import total_costs, zone_costs
 from app.risk_analysis import (
     _aggregate_hogares_by_inmueble,
     _compute_zone_event_index,
@@ -109,6 +110,7 @@ def build_property_plan(
         medida, motivo = choose_measure(prop)
         score: float | None = prop["indice_riesgo"]
         level = prop["nivel_riesgo"]
+        without_works: str | None = None
         if medida == "reubicar":
             score, level = None, "sin_exposicion"
         elif medida == "mitigar":
@@ -120,13 +122,16 @@ def build_property_plan(
             }
             if prop["tipo_amenaza"] == "deslizamiento":
                 improved["tiene_muro_contencion"] = True
-            after = score_property(
-                improved,
+            context = (
                 households.get(prop["id_inmueble"]),
                 zone_scores.get(prop["id_zona"], 0.0),
                 zone_counts.get(prop["id_zona"], 0),
             )
+            after = score_property(improved, *context)
             score, level = after["indice_riesgo"], after["nivel_riesgo"]
+            if prop["tipo_amenaza"] == "inundacion":  # sin canalizar, la amenaza no baja
+                improved["nivel_amenaza"] = prop["nivel_amenaza"]
+                without_works = score_property(improved, *context)["nivel_riesgo"]
         plan.append(
             {
                 **prop,
@@ -135,6 +140,7 @@ def build_property_plan(
                 "motivo_medida": motivo,
                 "indice_despues": score,
                 "nivel_despues": level,
+                "nivel_sin_obra": without_works or level,
             }
         )
     return plan
@@ -214,6 +220,7 @@ def build_prevention_plan(
                 },
                 "criticos_que_bajan": sum(_lower_level(p) for p in critical),
                 "vulnerables_en_critico": sum(vulnerable.values()),
+                "costos": zone_costs(dataset, zone_id, props),
             }
         )
 
@@ -246,6 +253,7 @@ def build_prevention_plan(
             },
         },
         "medidas": _by_measure(plan),
+        "costos": total_costs(zones, plan),
         "zonas": zones,
     }
 
@@ -253,6 +261,7 @@ def build_prevention_plan(
 FIELD_BASE = (
     "id_inmueble", "id_zona", "barrio", "localidad", "direccion_aprox", "tipo_amenaza",
     "indice_riesgo", "nivel_riesgo", "posicion", "medida", "motivo_medida", "sin_visita_tecnica",
+    "construccion",
 )
 FIELD_STAFF = (
     *FIELD_BASE,
@@ -276,6 +285,7 @@ def build_property_geojson(plan: list[dict[str, Any]], role: Rol) -> dict[str, A
     for prop in plan:
         if not staff and not needs_visit(prop):
             continue
+        prop = {**prop, "construccion": "nueva" if prop["es_construccion_nueva_2026"] else "anterior"}
         properties = {key: prop[key] for key in (FIELD_STAFF if staff else FIELD_BASE)}
         properties["elemento"] = "punto_riesgo"
         properties["factores_principales"] = [

@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Search } from 'lucide-react';
+import { Printer, Search } from 'lucide-react';
 import type { PublicProperty } from '../types/plan';
+import { FamilySheet } from './FamilySheet';
 import { getHazardLabel } from '../utils/hazardStyles';
-import { RISK_LABELS } from '../utils/riskLevels';
+import { riskName } from '../utils/riskLevels';
 
 interface PublicHousePanelProps {
   result: PublicProperty | null;
@@ -31,11 +32,13 @@ export function PublicHousePanel({ result, message, onSearch }: PublicHousePanel
         <div className="audit-card" role="status">
           <div className="card-header">
             <strong>{result.id_inmueble}</strong>
-            <span className={`zone-badge tone-${result.nivel_riesgo}`}>Riesgo: {RISK_LABELS[result.nivel_riesgo].toLowerCase()}</span>
+            <span className={`zone-badge tone-${result.nivel_riesgo}`}>Riesgo: {riskName(result.nivel_riesgo)}</span>
           </div>
           <p className="zone-intro">Amenaza: {getHazardLabel(result.tipo_amenaza).toLowerCase()} · {result.nombre_zona}</p>
           <strong>Qué hacer</strong>
           <ul className="advice">{result.que_hacer.map((tip) => <li key={tip}>{tip}</li>)}</ul>
+          <button type="button" className="btn-sm" onClick={() => window.print()}><Printer size={14} /> Imprimir ficha</button>
+          <FamilySheet house={result} />
         </div>
       )}
     </section>

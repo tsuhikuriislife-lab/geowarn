@@ -123,6 +123,14 @@ export interface RiskSummary {
   }>;
 }
 
+/** Hora de más lluvia de una zona que superó su umbral. */
+export interface RainAlertZone {
+  id_zona: string;
+  lluvia_mm: number;
+  umbral_mm_h: number;
+  fecha_hora: string;
+}
+
 export interface RainfallWarning {
   source: 'live';
   stations: Array<{
@@ -132,6 +140,7 @@ export interface RainfallWarning {
     umbral_alerta_mm_h: number;
     estado: 'normal' | 'vigilancia' | 'alerta';
     zonas_cubiertas: string;
+    zonas_en_alerta: RainAlertZone[];
   }>;
 }
 
@@ -159,4 +168,19 @@ export interface NotificationRecord {
   dry_run: boolean;
   timestamp: string;
   message_preview: string;
+}
+
+export interface AutoDispatchSummary {
+  broadcast_id: string;
+  mode: 'zone' | 'rainfall_auto';
+  zones: string[];
+  severity: string;
+  smtp_live: boolean;
+  mailpit_ui_url: string;
+  total_households_in_scope: number;
+  processed: number;
+  sent: number;
+  skipped_habeas_data: number;
+  escalated_field_visit: number;
+  failed: number;
 }

@@ -30,6 +30,9 @@ export function applyTheme(vision: VisionMode, dark: boolean): void {
   dataset.theme = dark ? 'oscuro' : 'claro';
 }
 
+/** "crítico", "alto"…: para acompañar a «riesgo». */
+export const riskName = (level: RiskLevel): string => RISK_LABELS[level].toLowerCase().replace(/a$/, 'o');
+
 export const RISK_LABELS: Record<RiskLevel, string> = {
   critico: 'Crítica',
   alto: 'Alta',

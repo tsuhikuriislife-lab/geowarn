@@ -62,7 +62,6 @@ export interface BroadcastInput {
   zone_id?: string;
   template_id?: string;
   template_vars?: Record<string, string | number | boolean>;
-  override_consent_for_critical?: boolean;
   recipients: BroadcastRecipientInput[];
 }
 
@@ -94,4 +93,28 @@ export interface HistoryQuery {
   severity?: NotificationSeverity;
   id_hogar?: string;
   limit?: number;
+}
+
+export interface AutoDispatchInput {
+  zone_id?: string;
+  severity: NotificationSeverity;
+  subject?: string;
+  message?: string;
+  hazard_type?: string;
+  limit: number;
+}
+
+export interface AutoDispatchSummary {
+  broadcast_id: string;
+  mode: "zone" | "rainfall_auto";
+  zones: string[];
+  severity: NotificationSeverity;
+  smtp_live: boolean;
+  mailpit_ui_url: string;
+  total_households_in_scope: number;
+  processed: number;
+  sent: number;
+  skipped_habeas_data: number;
+  escalated_field_visit: number;
+  failed: number;
 }

@@ -40,14 +40,17 @@ with (out / "plan_prevencion.csv").open("w", encoding="utf-8", newline="") as fh
     writer.writerow(
         ["orden", "id_zona", "nombre_zona", "nivel_zona", "medida_principal", "inmuebles", "personas"]
         + [f"inmuebles_{m}" for m in MEDIDAS]
-        + ["criticos_antes", "criticos_despues", "justificacion"]
+        + ["criticos_antes", "criticos_despues", "costo_plan_cop", "costo_canalizacion_cop", "costo_reubicar_todo_cop"]
+        + ["justificacion"]
     )
     for z in plan["zonas"]:
         writer.writerow(
             [z["orden"], z["id_zona"], z["nombre_zona"], z["nivel_zona"], z["medida_principal"]]
             + [z["inmuebles"], z["personas"]]
             + [z["medidas"][m]["inmuebles"] for m in MEDIDAS]
-            + [z["antes"]["critico"], z["despues"]["critico"], z["justificacion"]]
+            + [z["antes"]["critico"], z["despues"]["critico"]]
+            + [z["costos"][k] for k in ("plan", "canalizacion", "reubicar_todo")]
+            + [z["justificacion"]]
         )
 
 target = REPO_DIR / "frontend/public/data/respaldo.json"

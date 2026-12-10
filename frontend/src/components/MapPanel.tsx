@@ -125,6 +125,10 @@ function buildHousePopupHtml(house: HazardFeature): string {
           : ''
       }</div>`
     : '';
+  const isNew =
+    p.construccion === 'nueva'
+      ? `<div class="house-measure"><b>🏗️ Construcción nueva de 2026</b>${p.sin_visita_tecnica ? ' Aún sin visita técnica.' : ''}</div>`
+      : '';
   const people =
     typeof p.num_personas === 'number'
       ? `<div class="house-why">${p.num_personas} personas</div><small>${p.menores_5} menores de 5 · ${p.adultos_mayores} adultos mayores · ${p.personas_discapacidad} con discapacidad</small>`
@@ -133,7 +137,7 @@ function buildHousePopupHtml(house: HazardFeature): string {
     <strong>${escapeHtml(p.id_inmueble ?? 'Inmueble')}</strong>
     <small>${escapeHtml(p.barrio ?? '')} · ${escapeHtml(p.id_zona ?? '')} · ${escapeHtml(getHazardLabel(String(p.tipo_amenaza ?? '')))}</small>
     <div class="house-level"><i style="background:${RISK_COLORS[level]}"></i>Prioridad ${RISK_LABELS[level].toLowerCase()}${score !== null ? ` · ${score.toFixed(1)}/100` : ''}</div>
-    ${measure}${bars}${why}${people}
+    ${isNew}${measure}${bars}${why}${people}
   </div>`;
 }
 

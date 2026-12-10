@@ -14,6 +14,7 @@ import {
 import type {
   AiCraftAlertResponse,
   AiRiskBriefResponse,
+  AutoDispatchSummary,
   DataQualityReport,
   HazardFeatureCollection,
   NotificationRecord,
@@ -29,6 +30,7 @@ import {
   requestAiCraftAlert,
   requestAiRiskBrief,
   sendNotification,
+  triggerAutoDispatch,
 } from '../services/api';
 import type { PreventionPlan } from '../types/plan';
 import { getHazardLabel } from '../utils/hazardStyles';
@@ -57,7 +59,7 @@ export function AuditRiskPanel({ geoJson, plan, onSelectZone }: AuditRiskPanelPr
   const [selectedZoneId, setSelectedZoneId] = useState('ZI-01');
   const [audience, setAudience] = useState('adultos mayores y familias con menores de 5 años');
   const [channel, setChannel] = useState<'whatsapp' | 'sms' | 'email'>('whatsapp');
-  const [recipient, setRecipient] = useState('+573001112233');
+  const [recipient, setRecipient] = useState('+570000000000');
   const [aiBrief, setAiBrief] = useState<AiRiskBriefResponse | null>(null);
   const [craftedAlert, setCraftedAlert] = useState<AiCraftAlertResponse | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
@@ -65,6 +67,9 @@ export function AuditRiskPanel({ geoJson, plan, onSelectZone }: AuditRiskPanelPr
   const [notifyBusy, setNotifyBusy] = useState(false);
   const [notifyError, setNotifyError] = useState<string | null>(null);
   const [dispatchLog, setDispatchLog] = useState<NotificationRecord[]>([]);
+  const [autoDispatchBusy, setAutoDispatchBusy] = useState(false);
+  const [autoDispatchResult, setAutoDispatchResult] = useState<AutoDispatchSummary | null>(null);
+  const [autoDispatchError, setAutoDispatchError] = useState<string | null>(null);
 
   const uniqueZones = Array.from(
     new Map(
@@ -183,6 +188,27 @@ export function AuditRiskPanel({ geoJson, plan, onSelectZone }: AuditRiskPanelPr
       );
     } finally {
       setNotifyBusy(false);
+    }
+  };
+
+  const handleAutoDispatch = async (mode: 'zone' | 'rainfall') => {
+    setAutoDispatchBusy(true);
+    setAutoDispatchError(null);
+    try {
+      // Por lluvia, el servicio redacta el mensaje según la amenaza de cada zona.
+      const summary = await triggerAutoDispatch({
+        ...(mode === 'zone' ? { zone_id: selectedZoneId, message: craftedAlert?.message } : {}),
+        severity: 'alta',
+        limit: 25,
+      });
+      setAutoDispatchResult(summary);
+    } catch {
+      setAutoDispatchResult(null);
+      setAutoDispatchError(
+        'No se pudieron enviar los avisos. Verifica que el servicio de notificaciones esté encendido.'
+      );
+    } finally {
+      setAutoDispatchBusy(false);
     }
   };
 
@@ -489,7 +515,7 @@ export function AuditRiskPanel({ geoJson, plan, onSelectZone }: AuditRiskPanelPr
             </div>
             <div className="stat-box danger">
               <div className="stat-val">{quality.anomalies.new_builds_2026}</div>
-              <div className="stat-lbl">Obras 2026 sin visita</div>
+              <div className="stat-lbl">Casas nuevas de 2026</div>
             </div>
           </div>
         </section>
@@ -580,8 +606,36 @@ export function AuditRiskPanel({ geoJson, plan, onSelectZone }: AuditRiskPanelPr
           </button>
         </div>
 
+        <div className="button-row">
+          <button type="button" className="btn-sm" onClick={() => handleAutoDispatch('zone')} disabled={autoDispatchBusy}>
+            <Bell size={13} />
+            <span>{autoDispatchBusy ? 'Enviando…' : `Avisar a hogares de ${selectedZoneId}`}</span>
+          </button>
+          <button type="button" className="btn-sm" onClick={() => handleAutoDispatch('rainfall')} disabled={autoDispatchBusy}>
+            <CloudRain size={13} />
+            <span>Avisar por lluvia</span>
+          </button>
+        </div>
+
         {aiError && <div className="inline-error">{aiError}</div>}
         {notifyError && <div className="inline-error">{notifyError}</div>}
+        {autoDispatchError && <div className="inline-error">{autoDispatchError}</div>}
+
+        {autoDispatchResult && (
+          <div className="inline-notice" role="status">
+            <strong>{autoDispatchResult.smtp_live ? 'Avisos enviados a la bandeja de prueba' : 'Envío simulado'}</strong>
+            <div>Zonas: {autoDispatchResult.zones.join(', ') || 'ninguna en alerta'}</div>
+            <div>
+              Se revisaron {autoDispatchResult.processed} de {autoDispatchResult.total_households_in_scope} hogares,
+              empezando por los de mayor riesgo: {autoDispatchResult.sent} avisados,{' '}
+              {autoDispatchResult.skipped_habeas_data} sin permiso para avisarles,{' '}
+              {autoDispatchResult.escalated_field_visit} que prefieren visita y {autoDispatchResult.failed} con error.
+            </div>
+            {autoDispatchResult.smtp_live && (
+              <a href={autoDispatchResult.mailpit_ui_url} target="_blank" rel="noreferrer">Abrir la bandeja de prueba</a>
+            )}
+          </div>
+        )}
 
         {aiBrief && (
           <div className="ai-result">

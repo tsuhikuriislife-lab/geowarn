@@ -1481,3 +1481,51 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
   .split-workspace .leaflet-canvas, .split-workspace.panel-closed .leaflet-canvas { width: 100%; transition: none; }
   .studio-pane > * { width: 100%; }
 }
+
+/* ===== Bonus: costos, lluvia, visitas y ficha imprimible ===== */
+.cost-card { padding: 4px 12px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+.cost-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.cost-row small { display: block; margin-top: 2px; color: var(--muted); }
+.cost-row b { white-space: nowrap; }
+.cost-row.is-best b { color: var(--green-text); font-size: 15px; }
+.cost-card details { margin-top: 10px; color: var(--muted); line-height: 1.5; }
+.cost-card summary { cursor: pointer; font-weight: 600; }
+.cost-card ul { margin: 6px 0 0; padding-left: 18px; }
+
+.rain-alert { margin: 16px 20px 0; border-radius: 12px; background: var(--orange-bg); color: var(--orange-text); }
+.rain-alert summary { display: flex; align-items: center; gap: 10px; padding: 12px; cursor: pointer; list-style: none; }
+.rain-alert summary::-webkit-details-marker { display: none; }
+.rain-alert strong, .rain-alert small { display: block; }
+.rain-alert ul { margin: 0; padding: 0 12px 8px; list-style: none; }
+.rain-alert li button { width: 100%; padding: 8px 0; border: none; border-top: 1px solid currentColor; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+
+.house-item { display: flex; flex-direction: column; gap: 6px; }
+.visit-bar { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 6px; color: var(--muted); }
+.visit-form { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--tint); }
+.visit-form textarea { padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; resize: vertical; }
+.visit-bar .btn-sm, .visit-form .btn-sm { min-height: 38px; }
+
+.family-sheet { display: none; }
+@media print {
+  @page { size: A4; margin: 16mm; }
+  html, body { height: auto; overflow: visible; background: #ffffff; }
+  body:has(.family-sheet) > :not(.family-sheet) { display: none !important; }
+  .family-sheet { display: block; color: #000000; font-size: 13pt; line-height: 1.5; }
+  .family-sheet header, .family-sheet footer { display: flex; justify-content: space-between; gap: 24px; padding: 8px 0; border-bottom: 2px solid #000000; }
+  .family-sheet footer { margin-top: 28px; border: none; border-top: 2px solid #000000; font-size: 10pt; }
+  .family-sheet footer b { font-size: 15pt; white-space: nowrap; }
+  .family-sheet h1 { margin: 18px 0 0; font-size: 28pt; }
+  .family-sheet h2 { margin: 18px 0 4px; font-size: 15pt; }
+  .family-sheet ol { margin: 0; padding-left: 22px; }
+  .sheet-kit { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0; padding: 0; list-style: none; }
+  .sheet-line { margin: 0; padding: 10px 0 14px; border-bottom: 1px solid #000000; }
+}
+
+/* En el celular, el botón de entrar debe caber */
+@media (max-width: 600px) {
+  .topbar { padding: 0 12px; gap: 8px; }
+  .brand > div { display: none; }
+  .topbar-search { flex: 1; min-width: 0; padding: 0 10px; }
+  .topbar-search input { width: 100%; min-width: 0; }
+  .topbar > *:not(.topbar-search) { flex-shrink: 0; }
+}

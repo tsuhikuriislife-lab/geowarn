@@ -1,9 +1,11 @@
 import type {
   AiCraftAlertResponse,
   AiRiskBriefResponse,
+  AutoDispatchSummary,
   DataQualityReport,
   HazardFeatureCollection,
   NotificationRecord,
+  RainAlertZone,
   RainfallWarning,
   RiskSummary,
   ServiceHealth,
@@ -24,8 +26,9 @@ class HttpError extends Error {
   }
 }
 
-// Solo en memoria de esta pestaña; se envía únicamente al servicio de datos.
+// Solo en memoria de esta pestaña; se envía únicamente a los servicios que la piden.
 let accessKey = '';
+const SERVICIOS_CON_CLAVE = [API_CONFIG.dataUrl, API_CONFIG.notificationsUrl];
 
 async function fetchJson<T>(url: string, init?: RequestInit, timeoutMs = 2500): Promise<T> {
   const controller = new AbortController();
@@ -36,7 +39,7 @@ async function fetchJson<T>(url: string, init?: RequestInit, timeoutMs = 2500): 
       signal: controller.signal,
       headers: {
         ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
-        ...(accessKey && url.startsWith(`${API_CONFIG.dataUrl}/`) ? { 'X-GeoWarn-Key': accessKey } : {}),
+        ...(accessKey && SERVICIOS_CON_CLAVE.some((base) => url.startsWith(`${base}/`)) ? { 'X-GeoWarn-Key': accessKey } : {}),
         ...(init?.headers ?? {}),
       },
     });
@@ -204,6 +207,7 @@ export async function fetchRainfallWarning(): Promise<RainfallWarning> {
       umbral_alerta_mm_h: Number(st.umbral_alerta_mm_h ?? 25),
       estado,
       zonas_cubiertas: zonas,
+      zonas_en_alerta: Array.isArray(st.zonas_en_alerta) ? (st.zonas_en_alerta as RainAlertZone[]) : [],
     };
   });
   return { source: 'live', stations: normalized };
@@ -352,7 +356,9 @@ export async function requestAiRiskBrief(payload: {
     model: String(res.model_id ?? res.model ?? 'qvac-psy'),
     summary: String(res.summary ?? res.brief ?? 'Resumen generado por QVAC Psy.'),
     recommendations: Array.isArray(res.recommendations)
-      ? (res.recommendations as string[])
+      ? (res.recommendations as Array<string | { title?: string; action?: string }>).map((rec) =>
+          typeof rec === 'string' ? rec : [rec.title, rec.action].filter(Boolean).join(': ')
+        )
       : [],
   };
 }
@@ -422,4 +428,22 @@ export async function sendNotification(payload: {
       message_preview: payload.message.slice(0, 90),
     },
   };
+}
+
+export async function triggerAutoDispatch(payload: {
+  zone_id?: string;
+  severity?: 'baja' | 'media' | 'alta' | 'critica';
+  message?: string;
+  subject?: string;
+  hazard_type?: string;
+  limit?: number;
+}): Promise<AutoDispatchSummary> {
+  return fetchJson<AutoDispatchSummary>(
+    `${API_CONFIG.notificationsUrl}/api/v1/notifications/auto-dispatch`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    10000
+  );
 }

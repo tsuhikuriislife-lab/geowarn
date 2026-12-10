@@ -9,6 +9,7 @@ import type {
 import { detectZoneAtPoint } from './utils/geojsonUtils';
 import { MapPanel } from './components/MapPanel';
 import { AuditRiskPanel } from './components/AuditRiskPanel';
+import { RainAlert } from './components/RainAlert';
 import { ZoneListPanel } from './components/ZoneListPanel';
 import { LoginDialog, Tutorial } from './components/Dialogs';
 import { HouseListPanel } from './components/HouseListPanel';
@@ -441,6 +442,7 @@ export function App() {
             ))}
           </div>
           <div className="tab-content" key={tab}>
+            {tab === 'zonas' && <RainAlert zones={zones} onSelectZone={handleSelectZone} />}
             {tab === 'zonas' && (
               <ZoneListPanel
                 zones={zones}

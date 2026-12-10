@@ -44,7 +44,7 @@ export class EmailProvider implements NotificationProvider {
   }
 
   async send(request: ProviderSendRequest): Promise<ProviderSendResult> {
-    if (this.config.dryRun) {
+    if (this.config.dryRun && !this.config.smtp.alwaysSend) {
       return {
         provider: this.providerName,
         providerMessageId: `dryrun-email-${crypto.randomUUID()}`,
