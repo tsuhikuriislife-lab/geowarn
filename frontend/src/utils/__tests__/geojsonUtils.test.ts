@@ -180,12 +180,13 @@ describe('hazardStyles', () => {
     expect(shouldShowFeature(wildfireMed, { ...allEnabled, incendio_forestal: false })).toBe(false);
   });
 
-  it('returns distinct colors for flood, wildfire, and waterways', () => {
-    const floodStyle = getFeatureStyle(SAMPLE_COLLECTION.features[0]);
+  it('colors zones by risk level and keeps waterways dashed', () => {
+    const critical = getFeatureStyle(SAMPLE_COLLECTION.features[0], false, 'critico');
+    const low = getFeatureStyle(SAMPLE_COLLECTION.features[0], false, 'bajo');
     const waterwayStyle = getFeatureStyle(SAMPLE_COLLECTION.features[1]);
-    const wildfireStyle = getFeatureStyle(SAMPLE_COLLECTION.features[2]);
 
-    expect(floodStyle.fillColor).not.toBe(wildfireStyle.fillColor);
+    expect(critical.fillColor).toBe('#d92d3a');
+    expect(low.fillColor).toBe('#2e9e5b');
     expect(waterwayStyle.dashArray).toBe('6 4');
   });
 });

@@ -167,63 +167,6 @@ export const FALLBACK_RAINFALL: RainfallWarning = {
   ],
 };
 
-export const FALLBACK_RISK_POINTS: HazardFeatureCollection = {
-  type: 'FeatureCollection',
-  features: [
-    {
-      type: 'Feature',
-      properties: {
-        id_inmueble: 'INM-00014',
-        id_zona: 'ZI-01',
-        nombre_zona: 'Inundación San Isidro - La Esperanza',
-        barrio: 'San Isidro',
-        tipo_amenaza: 'inundacion',
-        nivel_amenaza: 'alta',
-        elemento: 'punto_riesgo',
-        risk_score: 86,
-        risk_level: 'alto',
-        num_personas: 7,
-        grupo_sisben: 'A',
-      },
-      geometry: { type: 'Point', coordinates: [-74.7765, 10.9655] },
-    },
-    {
-      type: 'Feature',
-      properties: {
-        id_inmueble: 'INM-00208',
-        id_zona: 'ZD-01',
-        nombre_zona: 'Ladera Alto Bonito',
-        barrio: 'Alto Bonito',
-        tipo_amenaza: 'deslizamiento',
-        nivel_amenaza: 'alta',
-        elemento: 'punto_riesgo',
-        risk_score: 81,
-        risk_level: 'alto',
-        num_personas: 5,
-        grupo_sisben: 'A',
-      },
-      geometry: { type: 'Point', coordinates: [-74.8215, 10.9785] },
-    },
-    {
-      type: 'Feature',
-      properties: {
-        id_inmueble: 'INM-00419',
-        id_zona: 'ZF-01',
-        nombre_zona: 'Cobertura vegetal Villa Linda',
-        barrio: 'Villa Linda',
-        tipo_amenaza: 'incendio_forestal',
-        nivel_amenaza: 'media',
-        elemento: 'punto_riesgo',
-        risk_score: 58,
-        risk_level: 'medio',
-        num_personas: 4,
-        grupo_sisben: 'B',
-      },
-      geometry: { type: 'Point', coordinates: [-74.805, 11.008] },
-    },
-  ],
-};
-
 export async function checkAllServicesHealth(): Promise<ServiceHealth[]> {
   const targets = [
     { name: 'Data Processing (PySpark)', url: API_CONFIG.dataUrl },
@@ -413,6 +356,35 @@ export async function fetchRainfallWarning(): Promise<RainfallWarning> {
   }
 }
 
+// Solo estos campos llegan al mapa: los datos de hogares son personales (Ley 1581 de 2012).
+const PUBLIC_POINT_FIELDS = [
+  'id_inmueble', 'id_zona', 'barrio', 'localidad', 'tipo_amenaza', 'indice_riesgo', 'nivel_riesgo',
+  'risk_score', 'risk_level', 'amenaza_score', 'vulnerabilidad_fisica_score', 'vulnerabilidad_social_score',
+];
+const HOUSEHOLD_FACTOR = /sisben|discapacidad|menores|adultos mayores/i;
+
+function toPublicPoints(collection: HazardFeatureCollection): HazardFeatureCollection {
+  return {
+    type: 'FeatureCollection',
+    features: collection.features.map((feature) => {
+      const raw = feature.properties ?? {};
+      const factors = Array.isArray(raw.factores_principales) ? raw.factores_principales : [];
+      return {
+        type: 'Feature',
+        geometry: feature.geometry,
+        properties: {
+          ...Object.fromEntries(
+            PUBLIC_POINT_FIELDS.filter((key) => key in raw).map((key) => [key, raw[key]])
+          ),
+          elemento: 'punto_riesgo',
+          factores_principales: factors.map(String).filter((f) => !HOUSEHOLD_FACTOR.test(f)),
+        },
+      };
+    }),
+  };
+}
+
+/** Inmuebles con su riesgo: del backend si responde; si no, del archivo exportado con el mismo modelo. */
 export async function fetchRiskPointsGeoJson(): Promise<{
   source: 'live' | 'fallback';
   data: HazardFeatureCollection;
@@ -422,12 +394,13 @@ export async function fetchRiskPointsGeoJson(): Promise<{
       `${API_CONFIG.dataUrl}/api/v1/geojson/risk-points`
     );
     if (data?.type === 'FeatureCollection' && Array.isArray(data.features)) {
-      return { source: 'live', data };
+      return { source: 'live', data: toPublicPoints(data) };
     }
-    return { source: 'fallback', data: FALLBACK_RISK_POINTS };
   } catch {
-    return { source: 'fallback', data: FALLBACK_RISK_POINTS };
+    // Backend apagado: se usa el archivo exportado.
   }
+  const data = await fetchJson<HazardFeatureCollection>('/data/inmuebles_riesgo.geojson', undefined, 10000);
+  return { source: 'fallback', data: toPublicPoints(data) };
 }
 
 export async function requestAiRiskBrief(payload: {

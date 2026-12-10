@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Crosshair, Layers, MapPinPlus, RotateCcw, Trash2, X } from 'lucide-react';
+import { Crosshair, Layers, Siren, MapPin, MapPinPlus, RotateCcw, Trash2, X } from 'lucide-react';
 import type {
   HazardFeature,
   HazardFeatureCollection,
@@ -11,13 +11,27 @@ import type {
 import {
   getFeatureStyle,
   getHazardLabel,
-  getPointColor,
   HAZARD_COLORS,
   shouldShowFeature,
 } from '../utils/hazardStyles';
+import { startIncidents } from '../utils/incidentLayer';
+import { getIncidentEmoji, type HazardZone } from '../utils/incidents';
+import { createHouseIcon, getHouseSize } from '../utils/houseIcon';
+import {
+  getRiskLevel,
+  getScore,
+  RISK_COLORS,
+  RISK_LABELS,
+  RISK_LEVELS,
+  type RiskLevel,
+  type ZoneRisk,
+} from '../utils/riskLevels';
 
 interface MapPanelProps {
   geoJson: HazardFeatureCollection | null;
+  zones: HazardZone[];
+  houses: HazardFeatureCollection | null;
+  zoneRisks: Record<string, ZoneRisk>;
   filters: LayerFilters;
   onToggleFilter: (key: keyof LayerFilters) => void;
   selectedIndex: number | null;
@@ -30,6 +44,12 @@ interface MapPanelProps {
 }
 
 const BASEMAPS = {
+  esriLight: {
+    label: 'Mapa claro',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ',
+    maxZoom: 16,
+  },
   osm: {
     label: 'OpenStreetMap',
     url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -58,14 +78,48 @@ const BASEMAPS = {
 
 type BasemapKey = keyof typeof BASEMAPS;
 
-function buildPopupHtml(feature: HazardFeature, index: number): string {
+function escapeHtml(value: unknown): string {
+  return String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+function buildHousePopupHtml(house: HazardFeature): string {
+  const p = house.properties ?? {};
+  const level = getRiskLevel(house);
+  const score = getScore(house);
+  const bars = [
+    ['Amenaza', p.amenaza_score],
+    ['Vulnerabilidad física', p.vulnerabilidad_fisica_score],
+    ['Vulnerabilidad social', p.vulnerabilidad_social_score],
+  ]
+    .filter((bar): bar is [string, number] => typeof bar[1] === 'number')
+    .map(
+      ([label, value]) =>
+        `<div class="house-bar"><span>${label}</span><b>${Math.round(value)}</b><i><u style="width:${value}%"></u></i></div>`
+    )
+    .join('');
+  const factors = Array.isArray(p.factores_principales) ? p.factores_principales : [];
+  const why = factors.length
+    ? `<div class="house-why">Qué sube su riesgo</div><ul>${factors.map((f) => `<li>${escapeHtml(f)}</li>`).join('')}</ul>`
+    : '';
+  return `<div class="house-popup">
+    <strong>${escapeHtml(p.id_inmueble ?? 'Inmueble')}</strong>
+    <small>${escapeHtml(p.barrio ?? '')} · ${escapeHtml(p.id_zona ?? '')} · ${escapeHtml(getHazardLabel(String(p.tipo_amenaza ?? '')))}</small>
+    <div class="house-level"><i style="background:${RISK_COLORS[level]}"></i>Prioridad ${RISK_LABELS[level].toLowerCase()}${score !== null ? ` · ${score.toFixed(1)}/100` : ''}</div>
+    ${bars}${why}
+  </div>`;
+}
+
+function buildPopupHtml(feature: HazardFeature, index: number, zoneRisk?: ZoneRisk): string {
   const p = feature.properties ?? {};
   const title = p.nombre_zona || p.id_inmueble || `Feature #${index + 1}`;
   const subtitle = getHazardLabel(String(p.tipo_amenaza ?? ''), p.elemento);
   const rows: Array<[string, string]> = [];
 
   if (p.id_zona) rows.push(['ID Zona', String(p.id_zona)]);
-  if (p.risk_level) rows.push(['Prioridad', String(p.risk_level).toUpperCase()]);
+  if (zoneRisk) {
+    rows.push(['Riesgo', RISK_LABELS[zoneRisk.level].toUpperCase()]);
+    rows.push(['Casas críticas', `${zoneRisk.critical} de ${zoneRisk.total}`]);
+  } else if (p.risk_level) rows.push(['Prioridad', String(p.risk_level).toUpperCase()]);
   else if (p.nivel_amenaza) rows.push(['Amenaza', String(p.nivel_amenaza).toUpperCase()]);
   if (p.localidad) rows.push(['Localidad', String(p.localidad)]);
   if (p.barrios || p.barrio) rows.push(['Barrios', String(p.barrios || p.barrio)]);
@@ -80,14 +134,14 @@ function buildPopupHtml(feature: HazardFeature, index: number): string {
   const rowsHtml = rows
     .map(
       ([k, v]) =>
-        `<tr><td style="padding:2px 8px 2px 0;color:#94a3b8;font-weight:600;">${k}</td><td style="padding:2px 0;color:#f8fafc;">${v}</td></tr>`
+        `<tr><td style="padding:2px 8px 2px 0;color:#5f736f;font-weight:600;">${k}</td><td style="padding:2px 0;color:#17302c;">${escapeHtml(v)}</td></tr>`
     )
     .join('');
 
   return `
     <div style="font-family:system-ui,sans-serif;min-width:210px;">
-      <div style="font-size:13px;font-weight:700;color:#f8fafc;margin-bottom:2px;">${title}</div>
-      <div style="font-size:11px;color:#38bdf8;margin-bottom:6px;">${subtitle}</div>
+      <div style="font-size:13px;font-weight:700;color:#17302c;margin-bottom:2px;">${escapeHtml(title)}</div>
+      <div style="font-size:11px;color:#217a52;margin-bottom:6px;">${escapeHtml(subtitle)}</div>
       <table style="font-size:11px;border-collapse:collapse;width:100%;">${rowsHtml}</table>
     </div>
   `;
@@ -95,6 +149,9 @@ function buildPopupHtml(feature: HazardFeature, index: number): string {
 
 export function MapPanel({
   geoJson,
+  zones,
+  houses,
+  zoneRisks,
   filters,
   onToggleFilter,
   selectedIndex,
@@ -111,9 +168,11 @@ export function MapPanel({
   const geoLayerRef = useRef<L.GeoJSON | null>(null);
   const hasFittedInitialRef = useRef(false);
 
-  const [basemap, setBasemap] = useState<BasemapKey>('osm');
+  const [basemap, setBasemap] = useState<BasemapKey>('esriLight');
   const [addPointMode, setAddPointMode] = useState(false);
-  const [showLayersMenu, setShowLayersMenu] = useState(true);
+  const [showLayersMenu, setShowLayersMenu] = useState(false);
+  const [simulating, setSimulating] = useState(false);
+  const [hiddenLevels, setHiddenLevels] = useState<RiskLevel[]>([]);
 
   const addPointModeRef = useRef(addPointMode);
   addPointModeRef.current = addPointMode;
@@ -127,12 +186,21 @@ export function MapPanel({
     const map = L.map(containerRef.current, {
       center: [10.975, -74.795],
       zoom: 12,
-      zoomControl: true,
+      zoomControl: false,
     });
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
 
-    const tile = L.tileLayer(BASEMAPS.osm.url, {
-      attribution: BASEMAPS.osm.attribution,
-      maxZoom: BASEMAPS.osm.maxZoom,
+    // Ondas bajo las zonas; casas encima de las zonas
+    map.createPane('zoneWaves').style.zIndex = '390';
+    map.getPane('zoneWaves')!.style.pointerEvents = 'none';
+    const updateHouseSize = () =>
+      map.getContainer().style.setProperty('--house-size', `${getHouseSize(map.getZoom())}px`);
+    map.on('zoomend', updateHouseSize);
+    updateHouseSize();
+
+    const tile = L.tileLayer(BASEMAPS.esriLight.url, {
+      attribution: BASEMAPS.esriLight.attribution,
+      maxZoom: BASEMAPS.esriLight.maxZoom,
     }).addTo(map);
 
     map.on('click', (event: L.LeafletMouseEvent) => {
@@ -201,23 +269,24 @@ export function MapPanel({
     const layer = L.geoJSON(filteredCollection, {
       style: (feat) => {
         const idx = Number((feat?.properties as { __geowarnIndex?: number })?.__geowarnIndex ?? -1);
-        return getFeatureStyle(feat as HazardFeature, idx === selectedIndex);
+        const zoneId = String(feat?.properties?.id_zona ?? '');
+        return getFeatureStyle(feat as HazardFeature, idx === selectedIndex, zoneRisks[zoneId]?.level);
       },
       pointToLayer: (feat, latlng) => {
         const idx = Number((feat?.properties as { __geowarnIndex?: number })?.__geowarnIndex ?? -1);
         const isSelected = idx === selectedIndex;
-        const fill = getPointColor(feat as HazardFeature);
-        return L.circleMarker(latlng, {
-          radius: isSelected ? 9 : 7,
-          color: isSelected ? '#ffffff' : '#0f172a',
-          weight: isSelected ? 2.5 : 1.5,
-          fillColor: fill,
-          fillOpacity: 0.9,
+        return L.marker(latlng, {
+          icon: createHouseIcon(getRiskLevel(feat as HazardFeature), isSelected),
+          zIndexOffset: 50000,
         });
       },
       onEachFeature: (feat, featureLayer) => {
         const idx = Number((feat.properties as { __geowarnIndex?: number })?.__geowarnIndex ?? -1);
-        featureLayer.bindPopup(buildPopupHtml(feat as HazardFeature, idx), {
+        const zoneRisk =
+          feat.properties?.elemento === 'zona'
+            ? zoneRisks[String(feat.properties?.id_zona ?? '')]
+            : undefined;
+        featureLayer.bindPopup(buildPopupHtml(feat as HazardFeature, idx, zoneRisk), {
           className: 'geowarn-popup',
           autoPan: true,
           autoPanPadding: [24, 24],
@@ -236,7 +305,86 @@ export function MapPanel({
       map.fitBounds(layer.getBounds(), { padding: [24, 24] });
       hasFittedInitialRef.current = true;
     }
-  }, [geoJson, filters, selectedIndex, onSelectFeature]);
+  }, [geoJson, filters, selectedIndex, onSelectFeature, zoneRisks]);
+
+  const { inundacion, deslizamiento, incendio_forestal: incendioForestal, riskPoints } = filters;
+
+  // Casas coloreadas por nivel de riesgo
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !houses || !riskPoints) return;
+    const enabled: Record<string, boolean> = {
+      inundacion,
+      deslizamiento,
+      incendio_forestal: incendioForestal,
+    };
+    const group = L.layerGroup();
+    for (const house of houses.features) {
+      if (house.geometry.type !== 'Point') continue;
+      const level = getRiskLevel(house);
+      if (!enabled[String(house.properties?.tipo_amenaza)] || hiddenLevels.includes(level)) continue;
+      const [lng, lat] = house.geometry.coordinates;
+      L.marker([lat, lng], {
+        icon: createHouseIcon(level),
+        // Las de mayor prioridad quedan encima
+        zIndexOffset: (RISK_LEVELS.length - RISK_LEVELS.indexOf(level)) * 10000,
+        title: `${house.properties?.id_inmueble ?? 'Inmueble'} · prioridad ${RISK_LABELS[level].toLowerCase()}`,
+      })
+        .bindPopup(() => buildHousePopupHtml(house), { className: 'geowarn-popup' })
+        .addTo(group);
+    }
+    group.addTo(map);
+    return () => {
+      group.remove();
+    };
+  }, [houses, riskPoints, hiddenLevels, inundacion, deslizamiento, incendioForestal]);
+
+  // Onda circular alrededor de las zonas críticas
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const enabled: Record<string, boolean> = {
+      inundacion,
+      deslizamiento,
+      incendio_forestal: incendioForestal,
+    };
+    const group = L.layerGroup();
+    const renderer = L.svg({ pane: 'zoneWaves' });
+    for (const zone of zones) {
+      if (zoneRisks[zone.id]?.level !== 'critico' || !enabled[zone.tipo]) continue;
+      const bounds = L.geoJSON(zone.feature).getBounds();
+      const radius = bounds.getNorthWest().distanceTo(bounds.getSouthEast()) / 2;
+      for (const late of ['', ' late']) {
+        L.circle(bounds.getCenter(), {
+          radius,
+          renderer,
+          pane: 'zoneWaves',
+          interactive: false,
+          className: `zone-wave${late}`,
+          color: RISK_COLORS.critico,
+          weight: 2,
+          fillOpacity: 0.06,
+        }).addTo(group);
+      }
+    }
+    group.addTo(map);
+    return () => {
+      group.remove();
+      renderer.remove();
+    };
+  }, [zones, zoneRisks, inundacion, deslizamiento, incendioForestal]);
+
+  // Simulación de emergencia: emojis que suben despacio dentro de cada zona visible
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !simulating) return;
+    const enabled: Record<string, boolean> = {
+      inundacion,
+      deslizamiento,
+      incendio_forestal: incendioForestal,
+    };
+    return startIncidents(map, zones.filter((zone) => enabled[zone.tipo]));
+  }, [zones, simulating, inundacion, deslizamiento, incendioForestal]);
 
   // Zoom to selected feature when triggered from table
   useEffect(() => {
@@ -296,10 +444,18 @@ export function MapPanel({
         className={`leaflet-canvas ${addPointMode ? 'cursor-crosshair' : ''}`}
       />
 
+      <div className="location-card">
+        <span className="location-icon"><MapPin size={17} /></span>
+        <div>
+          <strong>Territorio Previene</strong>
+          <small>Vista general · {zones.length} zonas</small>
+        </div>
+      </div>
+
       {/* Top-right floating map toolbar */}
       <div className="map-toolbar">
         <select
-          aria-label="Basemap"
+          aria-label="Mapa base"
           className="map-select"
           value={basemap}
           onChange={(e) => setBasemap(e.target.value as BasemapKey)}
@@ -314,23 +470,23 @@ export function MapPanel({
           type="button"
           className={`btn-icon ${addPointMode ? 'btn-active' : ''}`}
           onClick={() => setAddPointMode((v) => !v)}
-          title="Click map to insert a new GeoJSON Point feature"
+          title="Pulsa en el mapa para añadir un punto"
         >
           <MapPinPlus size={15} />
-          <span>{addPointMode ? 'Click Map…' : 'Add Point'}</span>
+          <span>{addPointMode ? 'Pulsa el mapa…' : 'Añadir punto'}</span>
         </button>
-        <button type="button" className="btn-icon" onClick={handleFitBounds} title="Fit to GeoJSON bounds">
+        <button type="button" className="btn-icon" onClick={handleFitBounds} title="Ver todas las zonas">
           <Crosshair size={15} />
-          <span>Fit</span>
+          <span>Ver todo</span>
         </button>
-        <button type="button" className="btn-icon" onClick={onResetSample} title="Reload sample zonas_amenaza.geojson">
+        <button type="button" className="btn-icon" onClick={onResetSample} title="Recargar las zonas">
           <RotateCcw size={15} />
         </button>
         <button
           type="button"
           className={`btn-icon ${showLayersMenu ? 'btn-active' : ''}`}
           onClick={() => setShowLayersMenu((v) => !v)}
-          title="Toggle hazard layers panel"
+          title="Mostrar u ocultar capas"
         >
           <Layers size={15} />
         </button>
@@ -339,15 +495,15 @@ export function MapPanel({
       {/* Bottom-left toggleable hazard layers & legend */}
       {showLayersMenu && (
         <div className="layers-card">
-          <div className="layers-header">Hazard Layers &amp; Legend</div>
+          <div className="layers-header">Capas del mapa</div>
           <label className="layer-toggle">
             <input
               type="checkbox"
               checked={filters.inundacion}
               onChange={() => onToggleFilter('inundacion')}
             />
-            <span className="swatch" style={{ background: HAZARD_COLORS.inundacion.fillAlta }} />
-            <span>Inundación (Flood)</span>
+            <span aria-hidden="true">{getIncidentEmoji('inundacion')}</span>
+            <span>Inundación</span>
           </label>
           <label className="layer-toggle">
             <input
@@ -355,8 +511,8 @@ export function MapPanel({
               checked={filters.deslizamiento}
               onChange={() => onToggleFilter('deslizamiento')}
             />
-            <span className="swatch" style={{ background: HAZARD_COLORS.deslizamiento.fillAlta }} />
-            <span>Deslizamiento (Landslide)</span>
+            <span aria-hidden="true">{getIncidentEmoji('deslizamiento')}</span>
+            <span>Deslizamiento</span>
           </label>
           <label className="layer-toggle">
             <input
@@ -364,8 +520,8 @@ export function MapPanel({
               checked={filters.incendio_forestal}
               onChange={() => onToggleFilter('incendio_forestal')}
             />
-            <span className="swatch" style={{ background: HAZARD_COLORS.incendio_forestal.fillAlta }} />
-            <span>Incendio forestal (Wildfire)</span>
+            <span aria-hidden="true">{getIncidentEmoji('incendio_forestal')}</span>
+            <span>Incendio forestal</span>
           </label>
           <label className="layer-toggle">
             <input
@@ -374,7 +530,7 @@ export function MapPanel({
               onChange={() => onToggleFilter('cauces')}
             />
             <span className="swatch swatch-line" style={{ background: HAZARD_COLORS.cauce.stroke }} />
-            <span>Cauces (Waterways)</span>
+            <span>Cauces</span>
           </label>
           <label className="layer-toggle">
             <input
@@ -382,29 +538,40 @@ export function MapPanel({
               checked={filters.riskPoints}
               onChange={() => onToggleFilter('riskPoints')}
             />
-            <span className="swatch swatch-dot" style={{ background: HAZARD_COLORS.punto.high }} />
-            <span>Risk Points / Markers</span>
+            <span>Inmuebles</span>
           </label>
 
           <div className="layers-divider" />
-          <div className="severity-row">
-            <label className="layer-toggle compact">
+          {RISK_LEVELS.map((level) => (
+            <label key={level} className="layer-toggle">
               <input
                 type="checkbox"
-                checked={filters.alta}
-                onChange={() => onToggleFilter('alta')}
+                checked={!hiddenLevels.includes(level)}
+                onChange={() =>
+                  setHiddenLevels((prev) =>
+                    prev.includes(level) ? prev.filter((l) => l !== level) : [...prev, level]
+                  )
+                }
               />
-              <span>Alta</span>
+              <span className="swatch swatch-dot" style={{ background: RISK_COLORS[level] }} />
+              <span>{RISK_LABELS[level]}</span>
             </label>
-            <label className="layer-toggle compact">
-              <input
-                type="checkbox"
-                checked={filters.media}
-                onChange={() => onToggleFilter('media')}
-              />
-              <span>Media</span>
-            </label>
-          </div>
+          ))}
+        </div>
+      )}
+
+      <button
+        type="button"
+        className={`simulate-btn ${simulating ? 'is-on' : ''}`}
+        aria-pressed={simulating}
+        onClick={() => setSimulating((v) => !v)}
+      >
+        <Siren size={16} />
+        <span>{simulating ? 'Detener simulación' : 'Simular emergencia'}</span>
+      </button>
+      {simulating && (
+        <div className="simulate-banner" role="status">
+          Simulación · No es una emergencia real
         </div>
       )}
 

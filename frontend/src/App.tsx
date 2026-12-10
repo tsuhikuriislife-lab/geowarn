@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { BarChart3 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { BarChart3, Map as MapIcon, Radar } from 'lucide-react';
 import type {
   HazardFeature,
   HazardFeatureCollection,
@@ -9,6 +9,10 @@ import type {
 import { detectZoneAtPoint } from './utils/geojsonUtils';
 import { MapPanel } from './components/MapPanel';
 import { AuditRiskPanel } from './components/AuditRiskPanel';
+import { ZoneListPanel } from './components/ZoneListPanel';
+import { fetchRiskPointsGeoJson } from './services/api';
+import { getZoneRisks } from './utils/riskLevels';
+import { getHazardZones, type HazardZone } from './utils/incidents';
 
 const DEFAULT_FILTERS: LayerFilters = {
   inundacion: true,
@@ -22,9 +26,10 @@ const DEFAULT_FILTERS: LayerFilters = {
 
 export function App() {
   const [geoJson, setGeoJson] = useState<HazardFeatureCollection | null>(null);
+  const [houses, setHouses] = useState<HazardFeatureCollection | null>(null);
   const [filters, setFilters] = useState<LayerFilters>(DEFAULT_FILTERS);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
-  const [focusTrigger] = useState(0);
+  const [focusTrigger, setFocusTrigger] = useState(0);
   const [statusBanner, setStatusBanner] = useState<string>('Cargando zonas de amenaza…');
 
   const loadSampleGeoJson = useCallback(async () => {
@@ -49,6 +54,16 @@ export function App() {
   useEffect(() => {
     void loadSampleGeoJson();
   }, [loadSampleGeoJson]);
+
+  const zones = useMemo(() => getHazardZones(geoJson), [geoJson]);
+  const zoneRisks = useMemo(() => getZoneRisks(houses), [houses]);
+  const selectedZoneId =
+    selectedIndex !== null ? geoJson?.features[selectedIndex]?.properties?.id_zona ?? null : null;
+
+  const handleSelectZone = useCallback((zone: HazardZone) => {
+    setSelectedIndex(zone.featureIndex);
+    setFocusTrigger((n) => n + 1);
+  }, []);
 
   const handleToggleFilter = useCallback((key: keyof LayerFilters) => {
     setFilters((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -138,49 +153,52 @@ export function App() {
     setStatusBanner('Punto eliminado del mapa');
   }, []);
 
-  const handleMergeRiskPoints = useCallback((pointsCollection: HazardFeatureCollection) => {
-    setGeoJson((prev) => {
-      const base: HazardFeatureCollection = prev ?? {
-        type: 'FeatureCollection',
-        features: [],
-      };
-      const existingWithoutRiskPoints = base.features.filter(
-        (f) => f.properties?.elemento !== 'punto_riesgo'
-      );
-      const taggedPoints = pointsCollection.features.map((f) => ({
-        ...f,
-        properties: {
-          ...(f.properties ?? {}),
-          elemento: 'punto_riesgo',
-        },
-      }));
-      return {
-        ...base,
-        features: [...existingWithoutRiskPoints, ...taggedPoints],
-      };
-    });
-    setStatusBanner(`Se superpusieron ${pointsCollection.features.length} inmuebles en el mapa`);
+  const handleMergeRiskPoints = useCallback((points: HazardFeatureCollection) => {
+    setHouses(points);
     setFilters((prev) => ({ ...prev, riskPoints: true }));
+    setStatusBanner(`${points.features.length} inmuebles en el mapa`);
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetchRiskPointsGeoJson()
+      .then(({ data }) => {
+        if (active) handleMergeRiskPoints(data);
+      })
+      .catch(() => {
+        if (active) setStatusBanner('No se pudieron cargar los inmuebles');
+      });
+    return () => {
+      active = false;
+    };
+  }, [handleMergeRiskPoints]);
 
   return (
     <div className="app-shell">
       <header className="topbar">
         <div className="brand">
-          <span className="brand-dot" />
+          <span className="brand-logo"><Radar size={20} /></span>
           <div>
             <h1>GeoWarn</h1>
             <span className="brand-sub">
-              Dashboard de Prevención de Desastres y Priorización de Riesgo
+              Prevención de desastres
             </span>
           </div>
         </div>
-        <div className="topbar-status">{statusBanner}</div>
+        <div className="topbar-view">
+          <MapIcon size={16} />
+          <span>Mapa de riesgos</span>
+        </div>
+        <div className="topbar-status" role="status">{statusBanner}</div>
+        <div className="demo-pill">Datos de demostración</div>
       </header>
 
       <main className="split-workspace">
         <MapPanel
           geoJson={geoJson}
+          zones={zones}
+          houses={houses}
+          zoneRisks={zoneRisks}
           filters={filters}
           onToggleFilter={handleToggleFilter}
           selectedIndex={selectedIndex}
@@ -193,12 +211,17 @@ export function App() {
         />
 
         <aside className="studio-pane">
-          <div className="dashboard-pane-header">
-            <BarChart3 size={16} />
-            <span>Dashboard de Prioridades y Riesgo</span>
-          </div>
-
           <div className="tab-content">
+            <ZoneListPanel
+              zones={zones}
+              zoneRisks={zoneRisks}
+              selectedZoneId={selectedZoneId}
+              onSelectZone={handleSelectZone}
+            />
+            <div className="dashboard-pane-header">
+              <BarChart3 size={16} />
+              <span>Prioridades y riesgo</span>
+            </div>
             <AuditRiskPanel
               geoJson={geoJson}
               onMergeRiskPoints={handleMergeRiskPoints}
