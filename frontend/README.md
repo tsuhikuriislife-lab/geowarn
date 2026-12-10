@@ -4,10 +4,13 @@ Página web de GeoWarn: mapa de riesgo, plan de prevención y alertas. Usa **Rea
 
 ## Qué incluye
 
-- **Tres vistas según la clave:**
-  - **Público**, sin clave: totales por zona, plan de prevención y consulta de una casa por su código.
-  - **Campo:** las visitas pendientes, para registrar su resultado.
-  - **Funcionario:** todas las casas, los filtros y los datos, además de las alertas.
+- **Cuatro vistas según quién entra:**
+  - **Público**, sin clave: totales por zona, plan de prevención, consulta de una casa por su código y reporte anónimo de lo que falta en el mapa.
+  - **Familia:** solo su casa, su próxima visita y el historial de su casa y su zona.
+  - **Funcionario de campo:** registra y agenda visitas a casas y zonas, también sin internet.
+  - **Equipo responsable de la prevención del riesgo:** todas las casas, los datos, las alertas y los reportes ciudadanos.
+- **Registros** (`RecordsPanel`): histórico de eventos y visitas por zonas e inmuebles, con buscador y filtros.
+- **Emergencia:** botón para llamar al 123; las familias también pueden avisar al equipo.
 - **Mapa** (`MapPanel`): zonas de amenaza y casas por nivel de riesgo, con capas, varios mapas de fondo y simulación de emergencia.
 - **Globo 3D** (`GlobeView`): la Tierra gira una vez cada 1:45, con animación de zoom entre el mapa y el globo.
 - **Panel lateral:** se puede ocultar o ampliar a toda la pantalla con «Ampliar».

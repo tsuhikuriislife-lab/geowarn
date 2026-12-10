@@ -44,30 +44,51 @@ Verifica disponibilidad del servicio y estado del motor de procesamiento (PySpar
 }
 ```
 
-### Acceso por rol (clave)
+### Acceso por usuario (clave)
 
-Las rutas con datos por inmueble exigen el encabezado `X-GeoWarn-Key` (Ley 1581 de 2012); sin una clave válida responden `401`. Las claves se definen en `GEOWARN_KEYS="funcionario:clave,campo:clave"`.
+Las rutas privadas exigen el encabezado `X-GeoWarn-Key` (Ley 1581 de 2012): responden `401` sin una clave válida y `403` si ese usuario no tiene permiso.
 
-| Ruta | Público | Campo | Funcionario |
-| :--- | :---: | :---: | :---: |
-| `GET /api/v1/prevention-plan` | Sí | Sí | Sí |
-| `GET /api/v1/public/property/{id}` | Sí | Sí | Sí |
-| `GET /api/v1/early-warning/rainfall` | Sí | Sí | Sí |
-| `GET /api/v1/audit/risk-summary` sin filtros | Sí | Sí | Sí |
-| `GET /api/v1/audit/risk-summary` con filtros | No | No | Sí |
-| `GET /api/v1/session` | No | Sí | Sí |
-| `GET /api/v1/prevention-plan/properties` | No | Sí, sin datos sociales | Sí |
-| `GET /api/v1/audit/data-quality` | No | No | Sí |
-| `GET /api/v1/geojson/risk-points` | No | No | Sí |
+- **Equipo responsable y funcionario de campo:** claves en `GEOWARN_KEYS="equipo:clave,campo:clave"`. El nombre anterior, `funcionario`, se acepta como `equipo`.
+- **Familia:** `casa:clave`, por ejemplo `483:ABCD-2345`. El servidor genera una clave distinta por casa; el equipo la consulta con `GET /api/v1/family/key/{id}`.
+
+| Ruta | Público | Familia | Campo | Equipo |
+| :--- | :---: | :---: | :---: | :---: |
+| `GET /api/v1/prevention-plan` | Sí | Sí | Sí | Sí |
+| `GET /api/v1/public/property/{id}` | Sí | Sí | Sí | Sí |
+| `GET /api/v1/early-warning/rainfall` | Sí | Sí | Sí | Sí |
+| `GET /api/v1/history/zone/{id}` | Sí | Sí | Sí | Sí |
+| `POST /api/v1/reports` | Sí | Sí | Sí | Sí |
+| `GET /api/v1/session` | No | Sí | Sí | Sí |
+| `GET /api/v1/history/property/{id}` | No | Sí | No | Sí |
+| `GET /api/v1/family/home`, `POST /api/v1/family/alert` | No | Sí, solo su casa | No | No |
+| `GET /api/v1/visits`, `PUT /api/v1/visits/{id}` | No | No | Sí | Sí |
+| `GET /api/v1/records` | No | No | Sí, sus casas | Sí |
+| `GET /api/v1/reports` | No | No | Solo aprobados | Sí |
+| `GET /api/v1/alerts`, `POST /api/v1/alerts/{id}/resolve` | No | No | Sí | Sí |
+| `GET /api/v1/prevention-plan/properties` | No | No | Sí, sin datos sociales | Sí |
+| `POST /api/v1/reports/{id}/resolve`, `GET /api/v1/family/key/{id}` | No | No | No | Sí |
+| `GET /api/v1/audit/data-quality`, `GET /api/v1/geojson/risk-points` | No | No | No | Sí |
+
+`GET /api/v1/audit/risk-summary` es público sin filtros; con filtros, solo para el equipo.
 
 ### `GET /api/v1/session`
-Devuelve el rol de la clave: `{"rol": "funcionario"}` o `{"rol": "campo"}`.
+Devuelve quién es: `{"rol": "equipo", "id_inmueble": null}`. El rol puede ser `equipo`, `campo` o `familia`; en este último, `id_inmueble` es su casa.
+
+### Visitas, reportes y avisos
+Se guardan en SQLite (`GEOWARN_DB`).
+
+- `PUT /api/v1/visits/{id}`: crea o cambia una visita. El `id` lo genera quien registra (de 8 a 64 caracteres), así que reenviarla no la duplica. Cuerpo: `tipo` (`inmueble` o `zona`), `objetivo`, `estado` (`agendada`, `hecha` o `cancelada`), `fecha` (`AAAA-MM-DD HH:MM`), `resultado` y `nota`.
+- `POST /api/v1/reports`: `tipo`, `latitud`, `longitud` y `descripcion` (de 10 a 300 caracteres). Máximo 5 por conexión cada 10 minutos. Queda `pendiente` hasta que el equipo envía `{"estado": "aprobado"}` o `"descartado"`.
+- `POST /api/v1/family/alert`: `mensaje` opcional. Cada casa tiene un solo aviso abierto.
+
+### Historial
+`GET /api/v1/family/home`, `/history/zone/{id}` y `/history/property/{id}` nunca incluyen integrantes del hogar, notas de las visitas ni visitas a otras casas.
 
 ### `GET /api/v1/prevention-plan`
 Plan por zona, solo con totales: `supuestos`, `meta` (antes y después), `medidas` (`reubicar`, `mitigar`, `vigilar`, `comunicar`) y `zonas` ordenadas por prioridad, cada una con su medida principal y justificación.
 
 ### `GET /api/v1/prevention-plan/properties`
-`FeatureCollection` con puntaje, posición, medida y motivo de cada inmueble. Solo el funcionario recibe la composición del hogar y el puntaje estimado después del plan.
+`FeatureCollection` con puntaje, posición, medida y motivo de cada inmueble. Solo el equipo recibe la composición del hogar y el puntaje estimado después del plan.
 
 ### `GET /api/v1/public/property/{id}`
 Acepta `INM-00483` o `483`. Devuelve solo zona, amenaza, `nivel_riesgo` y `que_hacer`; `404` si no existe.
@@ -305,7 +326,7 @@ Reporta los canales habilitados y el estado de `DRY_RUN`.
 ```
 
 ### Acceso
-Todas las rutas `/api/v1/notifications/*` exigen `X-GeoWarn-Key` de **funcionario**. El servicio la comprueba con `GET /api/v1/session` del servicio de datos: `401` sin clave válida, `403` para otro rol y `503` si no se puede comprobar.
+Todas las rutas `/api/v1/notifications/*` exigen la `X-GeoWarn-Key` del **equipo**. El servicio la comprueba con `GET /api/v1/session` del servicio de datos: `401` sin clave válida, `403` para otro rol y `503` si no se puede comprobar.
 
 ### `POST /api/v1/notifications/send`
 Envía una notificación individual por `email`, `sms` o `whatsapp` y registra el resultado para auditoría.

@@ -31,7 +31,7 @@ Para el diseño detallado, diagramas y decisiones técnicas, consulta:
 | 3. Plan por zona | Pestaña «Plan» y `entregables/plan_prevencion.csv` |
 | 4. Integración | `entregables/Documento_de_integracion_GeoWarn.pdf` (y `.docx`) |
 
-**Bonus:** alertas por zona y a hogares (simuladas), aviso por lluvia, ficha imprimible, costeo, construcciones nuevas y registro de visitas.
+**Bonus:** alertas por zona y a hogares (simuladas), aviso por lluvia, ficha imprimible, costeo, construcciones nuevas, agenda de visitas, vista para familias, reportes ciudadanos y avisos de emergencia.
 
 ---
 
@@ -102,7 +102,7 @@ Hace falta Python 3.10+ y Node 20+. Java no es necesario. Abre una terminal por 
 # 1. Datos y riesgo (puerto 8001)
 cd services/data-processing
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-printf 'ENGINE_MODE=python\nGEOWARN_KEYS=funcionario:ELIGE-UNA,campo:ELIGE-OTRA\n' > .env   # solo la primera vez
+printf 'ENGINE_MODE=python\nGEOWARN_KEYS=equipo:ELIGE-UNA,campo:ELIGE-OTRA\n' > .env   # solo la primera vez
 .venv/bin/uvicorn app.main:app --env-file .env --port 8001
 ```
 
@@ -121,7 +121,7 @@ cd services/notifications && npm ci && npm run dev
 cd services/ai-qvac && npm ci && npm run dev
 ```
 
-Abre `http://localhost:3000`. La consulta pública no pide clave; para entrar como funcionario o campo se usan las claves que elegiste en `GEOWARN_KEYS`.
+Abre `http://localhost:3000`. La consulta pública no pide clave; el equipo responsable y el funcionario de campo usan las claves que elegiste en `GEOWARN_KEYS`. Una familia entra con el código de su casa y su clave, que el equipo consulta en la ficha de la casa, en el mapa.
 
 ### 3. Ejecución Local por Servicio / Local Development
 
