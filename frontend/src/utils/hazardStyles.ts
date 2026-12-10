@@ -1,6 +1,6 @@
 import type { PathOptions } from 'leaflet';
 import type { HazardFeature, LayerFilters } from '../types/geowarn';
-import { RISK_COLORS, type RiskLevel } from './riskLevels';
+import { MAP_INK, RISK_COLORS, type RiskLevel } from './riskLevels';
 
 export const HAZARD_COLORS = {
   inundacion: {
@@ -53,7 +53,7 @@ export function getFeatureStyle(
 
   if (elemento === 'cauce' || feature.geometry?.type === 'LineString' || feature.geometry?.type === 'MultiLineString') {
     return {
-      color: isSelected ? '#102f2f' : HAZARD_COLORS.cauce.stroke,
+      color: isSelected ? MAP_INK.selected : HAZARD_COLORS.cauce.stroke,
       weight: isSelected ? 5 : 3.5,
       opacity: 0.95,
       dashArray: elemento === 'cauce' ? '6 4' : undefined,
@@ -64,7 +64,7 @@ export function getFeatureStyle(
   const fillColor = color;
 
   return {
-    color: isSelected ? '#102f2f' : color,
+    color: isSelected ? MAP_INK.selected : color,
     dashArray: '6 4',
     weight: isSelected ? 3.5 : nivel === 'alta' ? 2.2 : 1.5,
     opacity: 0.95,

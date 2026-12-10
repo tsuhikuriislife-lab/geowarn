@@ -16,8 +16,9 @@ import { PlanPanel } from './components/PlanPanel';
 import { PublicHousePanel } from './components/PublicHousePanel';
 import { fetchHouses, fetchPreventionPlan, fetchPublicProperty, login, logout } from './services/api';
 import { EMPTY_FILTER, type HouseFilter, type PreventionPlan, type PublicProperty, type Role } from './types/plan';
+import { getHouseImage } from './utils/houseIcon';
 import { matchesFilter, normalizePropertyId } from './utils/houses';
-import { setRiskPalette, type ZoneRisk } from './utils/riskLevels';
+import { applyTheme, type VisionMode, type ZoneRisk } from './utils/riskLevels';
 import { getHazardZones, type HazardZone } from './utils/incidents';
 
 const DEFAULT_FILTERS: LayerFilters = {
@@ -48,8 +49,15 @@ function savePreference(key: string, value: string): void {
   }
 }
 
-const startsAccessible = readPreference('geowarn-accesible') === '1';
-setRiskPalette(startsAccessible);
+const VISION_LABELS: Record<VisionMode, string> = {
+  normal: 'Colores normales',
+  letras: 'Daltonismo: letras',
+  figuras: 'Daltonismo: figuras',
+};
+
+const savedVision = readPreference('geowarn-vision');
+const initialVision: VisionMode = savedVision === 'letras' || savedVision === 'figuras' ? savedVision : 'normal';
+applyTheme(initialVision, false);
 
 export function App() {
   const [role, setRole] = useState<Role>('publico');
@@ -61,7 +69,11 @@ export function App() {
   const [searchText, setSearchText] = useState('');
   const [publicResult, setPublicResult] = useState<PublicProperty | null>(null);
   const [publicMessage, setPublicMessage] = useState('');
-  const [accessible, setAccessible] = useState(startsAccessible);
+  const [vision, setVision] = useState<VisionMode>(initialVision);
+  const [visionMenu, setVisionMenu] = useState(false);
+  const [dark, setDark] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [fitRequest, setFitRequest] = useState<{ n: number; all: boolean } | null>(null);
   const [houseScale, setHouseScale] = useState(() => Number(readPreference('geowarn-casas')) || 1);
   const [geoJson, setGeoJson] = useState<HazardFeatureCollection | null>(null);
   const [houses, setHouses] = useState<HazardFeatureCollection | null>(null);
@@ -111,6 +123,11 @@ export function App() {
     setSelectedIndex(zone.featureIndex);
     setFocusTrigger((n) => n + 1);
   }, []);
+
+  const handleSelectZoneId = (id: string) => {
+    const zone = zones.find((z) => z.id === id);
+    if (zone) handleSelectZone(zone);
+  };
 
   const handleToggleFilter = useCallback((key: keyof LayerFilters) => {
     setFilters((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -215,6 +232,7 @@ export function App() {
       setRole(result.role);
       setTab(result.role === 'campo' ? 'casas' : 'zonas');
       setDialog(null);
+      setPanelOpen(true);
       setStatusBanner(`${loaded.features.length} casas en el mapa`);
       return null;
     } catch {
@@ -242,8 +260,7 @@ export function App() {
     [houses, houseFilter]
   );
 
-  const handleSelectHouse = useCallback((id: string) => {
-    setSelectedIndex(null);
+  const showAllLayers = () =>
     setFilters((prev) => ({
       ...prev,
       riskPoints: true,
@@ -251,12 +268,19 @@ export function App() {
       deslizamiento: true,
       incendio_forestal: true,
     }));
+
+  const handleSelectHouse = useCallback((id: string) => {
+    setSelectedIndex(null);
+    showAllLayers();
     setFocusHouse((prev) => ({ id, n: (prev?.n ?? 0) + 1 }));
   }, []);
 
   const handleSearch = async (text: string) => {
     const id = normalizePropertyId(text);
-    if (role === 'publico') setTab('casas');
+    if (role === 'publico') {
+      setTab('casas');
+      setPanelOpen(true);
+    }
     if (!id) {
       const message = 'Escribe un código como INM-00483 o 483.';
       setPublicResult(null);
@@ -279,11 +303,23 @@ export function App() {
     setPublicMessage('error' in result ? result.error : '');
   };
 
-  const toggleAccessible = () => {
-    const next = !accessible;
-    setRiskPalette(next);
-    setAccessible(next);
-    savePreference('geowarn-accesible', next ? '1' : '0');
+  const changeVision = (next: VisionMode) => {
+    applyTheme(next, dark);
+    setVision(next);
+    setVisionMenu(false);
+    savePreference('geowarn-vision', next);
+  };
+
+  const handleDarkChange = (next: boolean) => {
+    applyTheme(vision, next);
+    setDark(next);
+  };
+
+  const handleFilter = (next: HouseFilter) => {
+    setHouseFilter(next);
+    setSelectedIndex(null);
+    showAllLayers();
+    setFitRequest((prev) => ({ n: (prev?.n ?? 0) + 1, all: !Object.values(next).some(Boolean) }));
   };
 
   const tabs: Array<[Tab, string]> =
@@ -323,16 +359,28 @@ export function App() {
         </form>
         <div className="topbar-status" role="status">{statusBanner}</div>
         <div className="demo-pill">Datos de demostración</div>
-        <button
-          type="button"
-          className={`topbar-btn ${accessible ? 'is-on' : ''}`}
-          aria-pressed={accessible}
-          title="Colores para daltonismo"
-          aria-label="Colores para daltonismo"
-          onClick={toggleAccessible}
-        >
-          <Eye size={17} />
-        </button>
+        <div className="vision-picker" onKeyDown={(e) => e.key === 'Escape' && setVisionMenu(false)}>
+          <button
+            type="button"
+            className={`topbar-btn ${vision === 'normal' ? '' : 'is-on'}`}
+            aria-expanded={visionMenu}
+            title="Opciones para daltonismo"
+            aria-label="Opciones para daltonismo"
+            onClick={() => setVisionMenu((open) => !open)}
+          >
+            <Eye size={17} />
+          </button>
+          {visionMenu && (
+            <div className="vision-menu" role="group" aria-label="Opciones para daltonismo">
+              {(Object.keys(VISION_LABELS) as VisionMode[]).map((mode) => (
+                <button key={mode} type="button" aria-pressed={vision === mode} onClick={() => changeVision(mode)}>
+                  <img src={getHouseImage('critico', mode, dark)} alt="" width={26} height={26} />
+                  {VISION_LABELS[mode]}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <button type="button" className="topbar-btn" title="Cómo usar GeoWarn" aria-label="Ayuda" onClick={() => setDialog('ayuda')}>
           <CircleHelp size={17} />
         </button>
@@ -347,13 +395,18 @@ export function App() {
         )}
       </header>
 
-      <main className="split-workspace">
+      <main className={`split-workspace ${panelOpen ? '' : 'panel-closed'}`}>
         <MapPanel
           geoJson={geoJson}
           zones={zones}
           houses={visibleHouses}
           zoneRisks={zoneRisks}
-          accessible={accessible}
+          vision={vision}
+          dark={dark}
+          onDarkChange={handleDarkChange}
+          panelOpen={panelOpen}
+          onTogglePanel={() => setPanelOpen((open) => !open)}
+          fitRequest={fitRequest}
           houseScale={houseScale}
           onHouseScale={(scale) => {
             setHouseScale(scale);
@@ -372,7 +425,7 @@ export function App() {
           focusTrigger={focusTrigger}
         />
 
-        <aside className="studio-pane">
+        <aside className="studio-pane" hidden={!panelOpen}>
           <div className="studio-tabs" role="tablist">
             {tabs.map(([id, label]) => (
               <button
@@ -394,6 +447,8 @@ export function App() {
                 zoneRisks={zoneRisks}
                 selectedZoneId={selectedZoneId}
                 onSelectZone={handleSelectZone}
+                vision={vision}
+                dark={dark}
               />
             )}
             {tab === 'plan' && plan && (
@@ -404,10 +459,7 @@ export function App() {
                   setHouseFilter(EMPTY_FILTER);
                   handleSelectHouse(id);
                 }}
-                onSelectZone={(id) => {
-                  const zone = zones.find((z) => z.id === id);
-                  if (zone) handleSelectZone(zone);
-                }}
+                onSelectZone={handleSelectZoneId}
               />
             )}
             {tab === 'casas' && role === 'publico' && (
@@ -418,16 +470,16 @@ export function App() {
                 houses={houses}
                 role={role}
                 filter={houseFilter}
-                onFilter={setHouseFilter}
+                onFilter={handleFilter}
                 onSelectHouse={handleSelectHouse}
               />
             )}
-            {tab === 'datos' && role === 'funcionario' && <AuditRiskPanel geoJson={geoJson} plan={plan} />}
+            {tab === 'datos' && role === 'funcionario' && <AuditRiskPanel geoJson={geoJson} plan={plan} onSelectZone={handleSelectZoneId} />}
           </div>
         </aside>
       </main>
       {dialog === 'entrar' && <LoginDialog onLogin={handleLogin} onClose={() => setDialog(null)} />}
-      {dialog === 'ayuda' && <Tutorial role={role} onClose={() => setDialog(null)} />}
+      {dialog === 'ayuda' && <Tutorial role={role} dark={dark} onClose={() => setDialog(null)} />}
     </div>
   );
 }

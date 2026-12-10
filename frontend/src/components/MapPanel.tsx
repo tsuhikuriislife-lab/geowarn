@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Crosshair, Layers, Siren, MapPin, MapPinPlus, RotateCcw, Trash2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Crosshair, Layers, Siren, MapPin, MapPinPlus, RotateCcw, Trash2, X } from 'lucide-react';
 import type {
   HazardFeature,
   HazardFeatureCollection,
@@ -16,7 +16,7 @@ import {
 } from '../utils/hazardStyles';
 import { startIncidents } from '../utils/incidentLayer';
 import { getIncidentEmoji, type HazardZone } from '../utils/incidents';
-import { createCanvasHouse, createHouseIcon, getHouseSize, setHouseStyle, type HouseLayer } from '../utils/houseIcon';
+import { createCanvasHouse, createHouseIcon, getHouseImage, getHouseSize, setHouseStyle, type HouseLayer } from '../utils/houseIcon';
 import { MEASURE_INFO, type Measure } from '../types/plan';
 import { startWaves } from '../utils/waveLayer';
 import {
@@ -26,6 +26,7 @@ import {
   RISK_LABELS,
   RISK_LEVELS,
   type RiskLevel,
+  type VisionMode,
   type ZoneRisk,
 } from '../utils/riskLevels';
 
@@ -34,7 +35,13 @@ interface MapPanelProps {
   zones: HazardZone[];
   houses: HazardFeatureCollection | null;
   zoneRisks: Record<string, ZoneRisk>;
-  accessible: boolean;
+  vision: VisionMode;
+  dark: boolean;
+  onDarkChange: (dark: boolean) => void;
+  panelOpen: boolean;
+  onTogglePanel: () => void;
+  /** Lleva el mapa a las casas filtradas, o a todas las zonas. */
+  fitRequest: { n: number; all: boolean } | null;
   houseScale: number;
   onHouseScale: (scale: number) => void;
   focusHouse: { id: string; n: number } | null;
@@ -65,22 +72,23 @@ const BASEMAPS = {
     maxZoom: 19,
   },
   esriDark: {
-    label: 'Esri Dark Gray',
+    label: 'Mapa oscuro',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
     attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ',
     maxZoom: 16,
   },
   esriSatellite: {
-    label: 'Esri World Imagery',
+    label: 'Satélite',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
     attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics',
     maxZoom: 18,
   },
-  openTopo: {
-    label: 'OpenTopoMap',
-    url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
-    attribution: '&copy; OpenStreetMap contributors, SRTM | &copy; OpenTopoMap (CC-BY-SA)',
-    maxZoom: 17,
+  // Sustituye a OpenTopoMap, cuyo servidor tarda de 1 a 4 s por imagen
+  relieve: {
+    label: 'Relieve',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, OpenStreetMap contributors',
+    maxZoom: 19,
   },
 } as const;
 
@@ -152,14 +160,14 @@ function buildPopupHtml(feature: HazardFeature, index: number, zoneRisk?: ZoneRi
   const rowsHtml = rows
     .map(
       ([k, v]) =>
-        `<tr><td style="padding:2px 8px 2px 0;color:#5f736f;font-weight:600;">${k}</td><td style="padding:2px 0;color:#17302c;">${escapeHtml(v)}</td></tr>`
+        `<tr><td style="padding:2px 8px 2px 0;color:var(--muted);font-weight:600;">${k}</td><td style="padding:2px 0;color:var(--text);">${escapeHtml(v)}</td></tr>`
     )
     .join('');
 
   return `
     <div style="font-family:system-ui,sans-serif;min-width:210px;">
-      <div style="font-size:13px;font-weight:700;color:#17302c;margin-bottom:2px;">${escapeHtml(title)}</div>
-      <div style="font-size:11px;color:#217a52;margin-bottom:6px;">${escapeHtml(subtitle)}</div>
+      <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:2px;">${escapeHtml(title)}</div>
+      <div style="font-size:11px;color:var(--accent);margin-bottom:6px;">${escapeHtml(subtitle)}</div>
       <table style="font-size:11px;border-collapse:collapse;width:100%;">${rowsHtml}</table>
     </div>
   `;
@@ -170,7 +178,12 @@ export function MapPanel({
   zones,
   houses,
   zoneRisks,
-  accessible,
+  vision,
+  dark,
+  onDarkChange,
+  panelOpen,
+  onTogglePanel,
+  fitRequest,
   houseScale,
   onHouseScale,
   focusHouse,
@@ -239,7 +252,12 @@ export function MapPanel({
     mapRef.current = map;
     tileLayerRef.current = tile;
 
+    // El mapa ocupa el espacio que deja el panel al plegarse
+    const observer = new ResizeObserver(() => map.invalidateSize({ pan: false }));
+    observer.observe(containerRef.current);
+
     return () => {
+      observer.disconnect();
       map.remove();
       mapRef.current = null;
       tileLayerRef.current = null;
@@ -258,8 +276,8 @@ export function MapPanel({
     tileLayerRef.current = L.tileLayer(cfg.url, {
       attribution: cfg.attribution,
       maxZoom: cfg.maxZoom,
-      // Los mapas grises de Esri vienen vacíos a más detalle
-      maxNativeZoom: cfg.maxZoom === 16 ? 14 : cfg.maxZoom,
+      // Guarda más imágenes alrededor para que no queden huecos al moverse
+      keepBuffer: 4,
     }).addTo(map);
     tileLayerRef.current.bringToBack();
   }, [basemap]);
@@ -315,7 +333,7 @@ export function MapPanel({
           className: 'geowarn-popup',
           autoPan: true,
           autoPanPaddingTopLeft: [24, 124],
-      autoPanPaddingBottomRight: [24, 24],
+          autoPanPaddingBottomRight: [24, 24],
         });
         featureLayer.on('click', () => {
           if (!addPointModeRef.current && idx >= 0) {
@@ -332,7 +350,7 @@ export function MapPanel({
       map.fitBounds(layer.getBounds(), { padding: [24, 24] });
       hasFittedInitialRef.current = true;
     }
-  }, [geoJson, filters, selectedIndex, onSelectFeature, zoneRisks, accessible]);
+  }, [geoJson, filters, selectedIndex, onSelectFeature, zoneRisks, vision, dark]);
 
   const { inundacion, deslizamiento, incendio_forestal: incendioForestal, riskPoints } = filters;
 
@@ -345,7 +363,7 @@ export function MapPanel({
       deslizamiento,
       incendio_forestal: incendioForestal,
     };
-    setHouseStyle(houseScale, accessible);
+    setHouseStyle(houseScale, vision);
     map.getContainer().style.setProperty('--house-size', `${getHouseSize(map.getZoom())}px`);
     const group = L.featureGroup();
     // De menor a mayor prioridad, para que las críticas queden encima
@@ -379,25 +397,50 @@ export function MapPanel({
       group.remove();
       housesLayerRef.current = null;
     };
-  }, [houses, riskPoints, hiddenLevels, inundacion, deslizamiento, incendioForestal, houseScale, accessible]);
+  }, [houses, riskPoints, hiddenLevels, inundacion, deslizamiento, incendioForestal, houseScale, vision, dark]);
 
   // Ir a una casa desde el buscador o la lista
   useEffect(() => {
     if (focusHouse) setHiddenLevels((prev) => (prev.length ? [] : prev));
   }, [focusHouse]);
-  const focusedRef = useRef(0);
+  const focusedRef = useRef<typeof focusHouse>(null);
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !focusHouse || hiddenLevels.length || focusedRef.current === focusHouse.n) return;
+    if (!map || !focusHouse || hiddenLevels.length || focusedRef.current === focusHouse) return;
     const layer = (housesLayerRef.current?.getLayers() as HouseLayer[] | undefined)?.find(
       (l) => l.house.properties?.id_inmueble === focusHouse.id
     );
     if (!layer) return;
-    focusedRef.current = focusHouse.n;
+    focusedRef.current = focusHouse;
     map.setView(layer.getLatLng(), 16, { animate: false });
     // La ficha es del grupo: se abre como si se pulsara la casa
     layer.fire('click', { latlng: layer.getLatLng() }, true);
   }, [focusHouse, houses, riskPoints, hiddenLevels, inundacion, deslizamiento, incendioForestal]);
+
+  // Al filtrar, acercarse o alejarse hasta que se vean todas las casas elegidas
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !fitRequest) return;
+    map.closePopup();
+    if (fitRequest.all) {
+      handleFitBounds(false);
+      return;
+    }
+    setHiddenLevels((prev) => (prev.length ? [] : prev));
+    const points = (houses?.features ?? []).flatMap((h) =>
+      h.geometry.type === 'Point' ? [L.latLng(h.geometry.coordinates[1], h.geometry.coordinates[0])] : []
+    );
+    if (points.length) {
+      map.fitBounds(L.latLngBounds(points), {
+        paddingTopLeft: [40, 130],
+        paddingBottomRight: [60, 40],
+        maxZoom: 16,
+        // Sin animación, para no pisar el movimiento siguiente
+        animate: false,
+      });
+    }
+    // Solo al pedirlo: no debe mover el mapa cuando cambian las casas por otra razón
+  }, [fitRequest]);
 
   // Ondas de las casas y zonas críticas
   useEffect(() => {
@@ -420,7 +463,7 @@ export function MapPanel({
       .filter((zone) => zoneRisks[zone.id]?.level === 'critico' && enabled[zone.tipo])
       .map((zone) => L.geoJSON(zone.feature).getBounds());
     return startWaves(map, criticalHouses, criticalZones);
-  }, [houses, zones, zoneRisks, riskPoints, hiddenLevels, inundacion, deslizamiento, incendioForestal, accessible]);
+  }, [houses, zones, zoneRisks, riskPoints, hiddenLevels, inundacion, deslizamiento, incendioForestal, vision, dark]);
 
   // Simulación de emergencia: emojis que suben despacio dentro de cada zona visible
   useEffect(() => {
@@ -458,11 +501,11 @@ export function MapPanel({
     });
   }, [focusTrigger, selectedIndex]);
 
-  const handleFitBounds = () => {
+  const handleFitBounds = (animate = true) => {
     if (geoLayerRef.current && mapRef.current) {
       const bounds = geoLayerRef.current.getBounds();
       if (bounds.isValid()) {
-        mapRef.current.fitBounds(bounds, { padding: [24, 24] });
+        mapRef.current.fitBounds(bounds, { padding: [24, 24], animate });
       }
     }
   };
@@ -504,9 +547,14 @@ export function MapPanel({
       <div className="map-toolbar">
         <select
           aria-label="Mapa base"
+          title="Cambiar el tipo de mapa"
           className="map-select"
           value={basemap}
-          onChange={(e) => setBasemap(e.target.value as BasemapKey)}
+          onChange={(e) => {
+            const next = e.target.value as BasemapKey;
+            setBasemap(next);
+            onDarkChange(next === 'esriDark');
+          }}
         >
           {Object.entries(BASEMAPS).map(([key, cfg]) => (
             <option key={key} value={key}>
@@ -525,7 +573,7 @@ export function MapPanel({
             <span>{addPointMode ? 'Pulsa el mapa…' : 'Añadir punto'}</span>
           </button>
         )}
-        <button type="button" className="btn-icon" onClick={handleFitBounds} title="Ver todas las zonas">
+        <button type="button" className="btn-icon" onClick={() => handleFitBounds()} title="Ver todas las zonas">
           <Crosshair size={15} />
           <span>Ver todo</span>
         </button>
@@ -542,6 +590,17 @@ export function MapPanel({
           <span>Capas</span>
         </button>
       </div>
+
+      <button
+        type="button"
+        className="panel-toggle"
+        aria-expanded={panelOpen}
+        aria-label={panelOpen ? 'Ocultar el panel' : 'Mostrar el panel'}
+        title={panelOpen ? 'Ocultar el panel' : 'Mostrar el panel'}
+        onClick={onTogglePanel}
+      >
+        {panelOpen ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}
+      </button>
 
       {/* Bottom-left toggleable hazard layers & legend */}
       {showLayersMenu && (
@@ -604,7 +663,11 @@ export function MapPanel({
                   )
                 }
               />
-              <span className="swatch swatch-dot" style={{ background: RISK_COLORS[level] }} />
+              {vision === 'normal' ? (
+                <span className="swatch swatch-dot" style={{ background: RISK_COLORS[level] }} />
+              ) : (
+                <img src={getHouseImage(level, vision, dark)} alt="" width={20} height={20} />
+              )}
               <span>{RISK_LABELS[level]}</span>
             </label>
           ))}

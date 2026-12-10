@@ -4,18 +4,30 @@ export type RiskLevel = 'critico' | 'alto' | 'medio' | 'bajo';
 
 export const RISK_LEVELS: RiskLevel[] = ['critico', 'alto', 'medio', 'bajo'];
 
-const PALETTES: Record<'normal' | 'accesible', Record<RiskLevel, string>> = {
-  normal: { critico: '#d92d3a', alto: '#f07b1d', medio: '#f2c200', bajo: '#2e9e5b' },
-  // Se distinguen por claridad además de por tono
-  accesible: { critico: '#1f1f1f', alto: '#d55e00', medio: '#f0e442', bajo: '#0072b2' },
-};
+/** Cómo se distinguen los niveles: solo color, o también con letras o figuras. */
+export type VisionMode = 'normal' | 'letras' | 'figuras';
 
-export const RISK_COLORS: Record<RiskLevel, string> = { ...PALETTES.normal };
+const NORMAL: Record<RiskLevel, string> = { critico: '#d92d3a', alto: '#f07b1d', medio: '#f2c200', bajo: '#2e9e5b' };
+// Se distinguen por claridad además de por tono
+const ACCESSIBLE: Record<RiskLevel, string> = { critico: '#1f1f1f', alto: '#d55e00', medio: '#f0e442', bajo: '#0072b2' };
 
-/** Cambia los colores de riesgo en toda la app. */
-export function setRiskPalette(accessible: boolean): void {
-  Object.assign(RISK_COLORS, accessible ? PALETTES.accesible : PALETTES.normal);
-  document.documentElement.dataset.palette = accessible ? 'accesible' : 'normal';
+export function getPalette(vision: VisionMode, dark: boolean): Record<RiskLevel, string> {
+  if (vision === 'normal') return NORMAL;
+  // El negro no se ve sobre el mapa oscuro
+  return dark ? { ...ACCESSIBLE, critico: '#f4f4f4' } : ACCESSIBLE;
+}
+
+export const RISK_COLORS: Record<RiskLevel, string> = { ...NORMAL };
+/** Borde de la zona seleccionada. */
+export const MAP_INK = { selected: '#102f2f' };
+
+/** Cambia los colores en toda la app. */
+export function applyTheme(vision: VisionMode, dark: boolean): void {
+  Object.assign(RISK_COLORS, getPalette(vision, dark));
+  MAP_INK.selected = dark ? '#ffffff' : '#102f2f';
+  const { dataset } = document.documentElement;
+  dataset.palette = vision === 'normal' ? 'normal' : 'accesible';
+  dataset.theme = dark ? 'oscuro' : 'claro';
 }
 
 export const RISK_LABELS: Record<RiskLevel, string> = {

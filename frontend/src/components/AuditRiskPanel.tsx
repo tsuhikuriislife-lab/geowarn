@@ -31,11 +31,13 @@ import {
   sendNotification,
 } from '../services/api';
 import type { PreventionPlan } from '../types/plan';
-import { getHazardLabel, HAZARD_COLORS } from '../utils/hazardStyles';
+import { getHazardLabel } from '../utils/hazardStyles';
+import { getIncidentEmoji } from '../utils/incidents';
 
 interface AuditRiskPanelProps {
   geoJson: HazardFeatureCollection | null;
   plan: PreventionPlan | null;
+  onSelectZone: (idZona: string) => void;
 }
 
 function pct(part: number, total: number): string {
@@ -43,14 +45,7 @@ function pct(part: number, total: number): string {
   return `${((part / total) * 100).toFixed(1)}%`;
 }
 
-function getHazardColor(tipo: string): string {
-  if (tipo === 'inundacion') return HAZARD_COLORS.inundacion.fillAlta;
-  if (tipo === 'deslizamiento') return HAZARD_COLORS.deslizamiento.fillAlta;
-  if (tipo === 'incendio_forestal') return HAZARD_COLORS.incendio_forestal.fillAlta;
-  return '#64748b';
-}
-
-export function AuditRiskPanel({ geoJson, plan }: AuditRiskPanelProps) {
+export function AuditRiskPanel({ geoJson, plan, onSelectZone }: AuditRiskPanelProps) {
   const [health, setHealth] = useState<ServiceHealth[]>([]);
   const [quality, setQuality] = useState<DataQualityReport | null>(null);
   const [riskSummary, setRiskSummary] = useState<RiskSummary | null>(null);
@@ -331,13 +326,12 @@ export function AuditRiskPanel({ geoJson, plan }: AuditRiskPanelProps) {
 
           <div className="hazard-breakdown-list">
             {riskSummary.by_hazard_type.map((item) => {
-              const color = getHazardColor(item.tipo_amenaza);
               const hd = item.distribucion_riesgo;
               return (
                 <div key={item.tipo_amenaza} className="hazard-breakdown-item">
                   <div className="hazard-breakdown-head">
                     <div className="hazard-breakdown-title">
-                      <span className="hazard-dot" style={{ backgroundColor: color }} />
+                      <span aria-hidden="true">{getIncidentEmoji(item.tipo_amenaza)}</span>
                       <span>{getHazardLabel(item.tipo_amenaza)}</span>
                     </div>
                     <div className="hazard-breakdown-count">
@@ -516,7 +510,10 @@ export function AuditRiskPanel({ geoJson, plan }: AuditRiskPanelProps) {
             <span>Zona de amenaza objetivo</span>
             <select
               value={selectedZoneId}
-              onChange={(e) => setSelectedZoneId(e.target.value)}
+              onChange={(e) => {
+                setSelectedZoneId(e.target.value);
+                onSelectZone(e.target.value);
+              }}
             >
               {uniqueZones.length > 0 ? (
                 uniqueZones.map((z) => (

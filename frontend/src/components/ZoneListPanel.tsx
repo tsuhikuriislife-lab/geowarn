@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { ChevronRight, Info } from 'lucide-react';
 import { getHazardLabel } from '../utils/hazardStyles';
+import { getHouseImage } from '../utils/houseIcon';
 import { getIncidentEmoji, type HazardZone } from '../utils/incidents';
-import { RISK_COLORS, RISK_LABELS, RISK_LEVELS, type ZoneRisk } from '../utils/riskLevels';
+import { RISK_COLORS, RISK_LABELS, RISK_LEVELS, type VisionMode, type ZoneRisk } from '../utils/riskLevels';
 
 const COLLAPSED_COUNT = 5;
 
@@ -11,9 +12,11 @@ interface ZoneListPanelProps {
   zoneRisks: Record<string, ZoneRisk>;
   selectedZoneId: string | null;
   onSelectZone: (zone: HazardZone) => void;
+  vision: VisionMode;
+  dark: boolean;
 }
 
-export function ZoneListPanel({ zones, zoneRisks, selectedZoneId, onSelectZone }: ZoneListPanelProps) {
+export function ZoneListPanel({ zones, zoneRisks, selectedZoneId, onSelectZone, vision, dark }: ZoneListPanelProps) {
   const [expanded, setExpanded] = useState(false);
   const ranked = zones
     .flatMap((zone) => (zoneRisks[zone.id] ? [{ zone, risk: zoneRisks[zone.id] }] : []))
@@ -69,7 +72,11 @@ export function ZoneListPanel({ zones, zoneRisks, selectedZoneId, onSelectZone }
       <div className="risk-legend">
         {RISK_LEVELS.map((level) => (
           <span key={level}>
-            <i style={{ background: RISK_COLORS[level] }} />
+            {vision === 'normal' ? (
+              <i style={{ background: RISK_COLORS[level] }} />
+            ) : (
+              <img src={getHouseImage(level, vision, dark)} alt="" width={24} height={24} />
+            )}
             {RISK_LABELS[level]}
           </span>
         ))}

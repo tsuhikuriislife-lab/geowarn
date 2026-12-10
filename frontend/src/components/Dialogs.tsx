@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { X } from 'lucide-react';
+import { Crosshair, Layers, Map as MapIcon, MapPinPlus, RotateCcw, X } from 'lucide-react';
 import type { Role } from '../types/plan';
+import { getHouseImage } from '../utils/houseIcon';
+import { RISK_LABELS, RISK_LEVELS, type RiskLevel } from '../utils/riskLevels';
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -49,9 +51,12 @@ export function LoginDialog({ onLogin, onClose }: LoginDialogProps) {
   );
 }
 
-type Step = [emoji: string, title: string, text: string];
+type Step = [emoji: string, title: string, text: string, guide?: 'botones' | 'daltonismo'];
 
-const COLORS_STEP: Step = ['🎨', 'Qué significan los colores', 'Rojo es crítico, naranja alto, amarillo medio y verde bajo. Si te cuesta distinguirlos, pulsa el botón del ojo.'];
+const COLORS_STEP: Step = ['🎨', 'Qué significan los colores', 'Rojo es crítico, naranja alto, amarillo medio y verde bajo. Si te cuesta distinguirlos, mira la guía para daltonismo al final de este tutorial.'];
+const BUTTONS_STEP: Step = ['🧭', 'Los botones del mapa', 'Están arriba, en la esquina derecha del mapa.', 'botones'];
+const PANEL_STEP: Step = ['↔️', 'Muestra u oculta el panel', 'La flecha en el borde derecho del mapa pliega el panel, para ver el mapa más grande. Púlsala otra vez y vuelve.'];
+const VISION_STEP: Step = ['👁️', 'Guía para daltonismo', 'Pulsa el ojo de arriba y elige letras o figuras. Acércate al mapa para verlas bien.', 'daltonismo'];
 
 const STEPS: Record<Role, Step[]> = {
   publico: [
@@ -63,7 +68,7 @@ const STEPS: Record<Role, Step[]> = {
   campo: [
     ['📋', 'Empieza por tu lista', 'En «Visitas» están las casas por visitar, de la más a la menos urgente, con el motivo.'],
     ['📍', 'Ubica la casa', 'Pulsa una casa de la lista, o escribe su código en el buscador de arriba, y el mapa te lleva a ella.'],
-    ['🔎', 'Filtra tu recorrido', 'Elige tu barrio o localidad para ver solo las casas cercanas.'],
+    ['🔎', 'Filtra tu recorrido', 'Elige tu barrio o localidad: el mapa te lleva allí y muestra solo esas casas.'],
     COLORS_STEP,
   ],
   funcionario: [
@@ -75,10 +80,46 @@ const STEPS: Record<Role, Step[]> = {
   ],
 };
 
-export function Tutorial({ role, onClose }: { role: Role; onClose: () => void }) {
-  const steps = STEPS[role];
+const FIGURES: Record<RiskLevel, string> = {
+  critico: 'Líneas',
+  alto: 'Triángulo',
+  medio: 'Círculo',
+  bajo: 'Cuadrado',
+};
+
+function ButtonsGuide({ role }: { role: Role }) {
+  return (
+    <ul className="guide-list">
+      <li><MapIcon size={18} /><span><b>Tipo de mapa:</b> claro, oscuro, calles, satélite o relieve. Con el oscuro, toda la app se oscurece.</span></li>
+      {role === 'funcionario' && <li><MapPinPlus size={18} /><span><b>Añadir punto:</b> púlsalo y luego pulsa el mapa para marcar un lugar.</span></li>}
+      <li><Crosshair size={18} /><span><b>Ver todo:</b> aleja el mapa hasta que se ven todas las zonas.</span></li>
+      <li><RotateCcw size={18} /><span><b>Recargar:</b> vuelve a cargar las zonas{role === 'funcionario' ? ' y borra los puntos que añadiste' : ''}.</span></li>
+      <li><Layers size={18} /><span><b>Capas:</b> elige qué se ve en el mapa{role === 'publico' ? '' : ' y el tamaño de las casas'}.</span></li>
+    </ul>
+  );
+}
+
+function VisionGuide({ dark }: { dark: boolean }) {
+  return (
+    <table className="vision-guide">
+      <thead><tr><th>Riesgo</th><th>Letras</th><th>Figuras</th></tr></thead>
+      <tbody>
+        {RISK_LEVELS.map((level) => (
+          <tr key={level}>
+            <th>{RISK_LABELS[level]}</th>
+            <td><img src={getHouseImage(level, 'letras', dark)} alt="" width={36} height={36} />{RISK_LABELS[level][0]}</td>
+            <td><img src={getHouseImage(level, 'figuras', dark)} alt="" width={36} height={36} />{FIGURES[level]}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function Tutorial({ role, dark, onClose }: { role: Role; dark: boolean; onClose: () => void }) {
+  const steps = [...STEPS[role], BUTTONS_STEP, PANEL_STEP, VISION_STEP];
   const [index, setIndex] = useState(0);
-  const [emoji, title, text] = steps[index];
+  const [emoji, title, text, guide] = steps[index];
   const last = index === steps.length - 1;
   return (
     <Modal title="Cómo usar GeoWarn" onClose={onClose}>
@@ -86,6 +127,8 @@ export function Tutorial({ role, onClose }: { role: Role; onClose: () => void })
         <span aria-hidden="true">{emoji}</span>
         <h3>{title}</h3>
         <p>{text}</p>
+        {guide === 'botones' && <ButtonsGuide role={role} />}
+        {guide === 'daltonismo' && <VisionGuide dark={dark} />}
       </div>
       <div className="tutorial-nav">
         <button type="button" className="btn-sm" disabled={index === 0} onClick={() => setIndex(index - 1)}>Atrás</button>

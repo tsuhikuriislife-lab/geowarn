@@ -1,6 +1,6 @@
 import L from 'leaflet';
 import type { HazardFeature } from '../types/geowarn';
-import { RISK_COLORS, RISK_LABELS, type RiskLevel } from './riskLevels';
+import { getPalette, RISK_COLORS, RISK_LABELS, type RiskLevel, type VisionMode } from './riskLevels';
 
 const HOUSE_PATH = 'M12 2.5 1.8 11.4h2.9v9.1h14.6v-9.1h2.9z';
 const DOOR_PATH = 'M9.7 20.5v-5.8h4.6v5.8z';
@@ -16,13 +16,12 @@ export function createHouseIcon(level: RiskLevel, isSelected = false): L.DivIcon
 }
 
 let houseScale = 1;
-let showLetters = false;
+let vision: VisionMode = 'normal';
 
 /** Ajustes de visualización elegidos por el usuario. */
-export function setHouseStyle(scale: number, letters: boolean): void {
+export function setHouseStyle(scale: number, mode: VisionMode): void {
   houseScale = scale;
-  if (letters !== showLetters) sprites.clear();
-  showLetters = letters;
+  vision = mode;
 }
 
 /** Casas pequeñas con el mapa alejado y grandes al acercarse. */
@@ -40,11 +39,63 @@ function getBaseSize(zoom: number): number {
 
 const SPRITE_PX = 96;
 const SPRITE_UNITS = 28; // el dibujo ocupa 24; el resto es margen para borde y sombra
-const sprites = new Map<RiskLevel, HTMLCanvasElement>();
+const sprites = new Map<string, HTMLCanvasElement>();
 
-/** Dibuja la casa una sola vez por color; después solo se copia la imagen. */
-function getSprite(level: RiskLevel): HTMLCanvasElement {
-  const cached = sprites.get(level);
+/** Tinta que contrasta con el color de la casa. */
+function inkFor(color: string): string {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? '#1f1f1f' : '#fff';
+}
+
+/** Marca dentro de la casa: puerta, letra (C, A, M, B) o figura. */
+function drawMark(ctx: CanvasRenderingContext2D, house: Path2D, level: RiskLevel, mode: VisionMode, color: string): void {
+  const ink = inkFor(color);
+  if (mode === 'normal') {
+    ctx.fillStyle = '#fff';
+    ctx.fill(new Path2D(DOOR_PATH));
+    return;
+  }
+  ctx.fillStyle = ink;
+  if (mode === 'letras') {
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(RISK_LABELS[level][0], 12, 18.5);
+    return;
+  }
+  ctx.beginPath();
+  if (level === 'critico') {
+    ctx.save();
+    ctx.clip(house);
+    for (let x = -14; x < 26; x += 5) {
+      ctx.moveTo(x, 22);
+      ctx.lineTo(x + 20, 2);
+    }
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    // Contorno por dentro, para que se siga viendo la casa
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 5;
+    ctx.stroke(house);
+    ctx.restore();
+    ctx.stroke(house);
+  } else if (level === 'alto') {
+    ctx.moveTo(12, 8.6);
+    ctx.lineTo(17, 18.2);
+    ctx.lineTo(7, 18.2);
+    ctx.fill();
+  } else if (level === 'medio') {
+    ctx.arc(12, 14, 4.3, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.fillRect(8.9, 10.8, 6.2, 6.2);
+  }
+}
+
+/** Dibuja la casa una sola vez por aspecto; después solo se copia la imagen. */
+function getSprite(level: RiskLevel, mode: VisionMode, color: string): HTMLCanvasElement {
+  const key = `${level}|${mode}|${color}`;
+  const cached = sprites.get(key);
   if (cached) return cached;
   const canvas = document.createElement('canvas');
   canvas.width = SPRITE_PX;
@@ -62,22 +113,18 @@ function getSprite(level: RiskLevel): HTMLCanvasElement {
     ctx.shadowOffsetY = 2;
     ctx.stroke(house);
     ctx.shadowColor = 'transparent';
-    ctx.fillStyle = RISK_COLORS[level];
+    ctx.fillStyle = color;
     ctx.fill(house);
     ctx.stroke(house);
-    if (showLetters) {
-      // C, A, M o B: el nivel se entiende sin depender del color
-      ctx.fillStyle = level === 'medio' ? '#1f1f1f' : '#fff';
-      ctx.font = 'bold 11px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(RISK_LABELS[level][0], 12, 18.5);
-    } else {
-      ctx.fillStyle = '#fff';
-      ctx.fill(new Path2D(DOOR_PATH));
-    }
+    drawMark(ctx, house, level, mode, color);
   }
-  sprites.set(level, canvas);
+  sprites.set(key, canvas);
   return canvas;
+}
+
+/** La misma casa del mapa como imagen, para leyendas y guías. */
+export function getHouseImage(level: RiskLevel, mode: VisionMode, dark: boolean): string {
+  return getSprite(level, mode, getPalette(mode, dark)[level]).toDataURL();
 }
 
 /** Partes internas de Leaflet que usa la casa; no figuran en sus tipos. */
@@ -105,7 +152,7 @@ const CanvasHouse = L.CircleMarker.extend({
     const scale = (this.hovered ? HOVER_SCALE : 1) * (SPRITE_UNITS / 24);
     const size = getHouseSize(this._map.getZoom()) * scale;
     this._renderer._ctx.drawImage(
-      getSprite(this.options.level),
+      getSprite(this.options.level, vision, RISK_COLORS[this.options.level]),
       this._point.x - size / 2,
       this._point.y - size / 2,
       size,
