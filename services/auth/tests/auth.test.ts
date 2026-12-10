@@ -177,7 +177,7 @@ describe('GeoWarn Auth Service', () => {
     const { app } = await createTestApp();
 
     const loginRes = await request(app).post('/api/v1/auth/login').send({
-      email: 'funcionario@geowarn.local',
+      email: 'equipo@geowarn.local',
       password: 'GeoWarn2026!',
     });
     expect(loginRes.status).toBe(200);
