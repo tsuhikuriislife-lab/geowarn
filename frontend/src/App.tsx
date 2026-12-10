@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CircleHelp, Eye, LogIn, LogOut, Maximize2, Minimize2, Radar, Search } from 'lucide-react';
+import { CircleHelp, Eye, LogIn, LogOut, Maximize2, Minimize2, Phone, Radar, Search } from 'lucide-react';
 import type {
   HazardFeature,
   HazardFeatureCollection,
@@ -15,8 +15,16 @@ import { LoginDialog, Tutorial } from './components/Dialogs';
 import { HouseListPanel } from './components/HouseListPanel';
 import { PlanPanel } from './components/PlanPanel';
 import { PublicHousePanel } from './components/PublicHousePanel';
-import { fetchHouses, fetchPreventionPlan, fetchPublicProperty, login, logout } from './services/api';
-import { EMPTY_FILTER, type HouseFilter, type PreventionPlan, type PublicProperty, type Role } from './types/plan';
+import { AgendaPanel } from './components/AgendaPanel';
+import { EmergencyAlerts, EmergencyDialog } from './components/Emergency';
+import { FamilyHistoryPanel, FamilyHomePanel, MovePanel } from './components/FamilyPanel';
+import { RecordsPanel } from './components/RecordsPanel';
+import { ReportForm } from './components/ReportForm';
+import { VisitBar } from './components/VisitForm';
+import { fetchFamilyHome, fetchHouses, fetchPreventionPlan, fetchPublicProperty, fetchReports, login, logout, resolveReport } from './services/api';
+import type { FamilyHome, MapMark, Report, Scope } from './types/records';
+import { useVisits } from './utils/useVisits';
+import { EMPTY_FILTER, ROLE_LABELS, type HouseFilter, type PreventionPlan, type PublicProperty, type Role } from './types/plan';
 import { getHouseImage } from './utils/houseIcon';
 import { matchesFilter, normalizePropertyId } from './utils/houses';
 import { applyTheme, type VisionMode, type ZoneRisk } from './utils/riskLevels';
@@ -32,7 +40,9 @@ const DEFAULT_FILTERS: LayerFilters = {
   riskPoints: true,
 };
 
-type Tab = 'zonas' | 'plan' | 'casas' | 'datos';
+type Tab = 'zonas' | 'plan' | 'casas' | 'datos' | 'registros' | 'historial' | 'mudarme' | 'reportar';
+
+const REFRESH_MS = 30_000;
 
 function readPreference(key: string): string | null {
   try {
@@ -63,7 +73,14 @@ applyTheme(initialVision, false);
 export function App() {
   const [role, setRole] = useState<Role>('publico');
   const [tab, setTab] = useState<Tab>('zonas');
-  const [dialog, setDialog] = useState<'entrar' | 'ayuda' | null>(null);
+  const [dialog, setDialog] = useState<'entrar' | 'ayuda' | 'emergencia' | null>(null);
+  const [family, setFamily] = useState<FamilyHome | null>(null);
+  const [reports, setReports] = useState<Report[]>([]);
+  const [picking, setPicking] = useState(false);
+  const [pickedPoint, setPickedPoint] = useState<{ lat: number; lng: number } | null>(null);
+  const [focusPoint, setFocusPoint] = useState<{ lat: number; lng: number; n: number } | null>(null);
+  const isCrew = role === 'equipo' || role === 'campo';
+  const { visits, unsent, error: visitError, save: saveVisit } = useVisits(isCrew);
   const [plan, setPlan] = useState<PreventionPlan | null>(null);
   const [houseFilter, setHouseFilter] = useState<HouseFilter>(EMPTY_FILTER);
   const [focusHouse, setFocusHouse] = useState<{ id: string; n: number } | null>(null);
@@ -242,29 +259,18 @@ export function App() {
       .catch(() => setStatusBanner('No se pudo cargar el plan de prevención'));
   }, []);
 
-  const handleLogin = useCallback(async (key: string): Promise<string | null> => {
-    const result = await login(key);
-    if ('error' in result) return result.error;
-    try {
-      const loaded = await fetchHouses();
-      setHouses(loaded);
-      setRole(result.role);
-      setTab(result.role === 'campo' ? 'casas' : 'zonas');
-      setDialog(null);
-      setPanelOpen(true);
-      setStatusBanner(`${loaded.features.length} casas en el mapa`);
-      return null;
-    } catch {
-      logout();
-      return 'No se pudieron cargar las casas.';
-    }
-  }, []);
-
   const handleLogout = () => {
     logout();
+    showMap();
     setHouses(null);
+    setFamily(null);
+    setReports([]);
+    setPicking(false);
+    setPickedPoint(null);
+    setSearchText('');
     setHouseFilter(EMPTY_FILTER);
     setFocusHouse(null);
+    setFitRequest((prev) => ({ n: (prev?.n ?? 0) + 1, all: true }));
     setRole('publico');
     setTab('zonas');
     setStatusBanner('Vista pública');
@@ -294,6 +300,37 @@ export function App() {
     showAllLayers();
     setFocusHouse((prev) => ({ id, n: (prev?.n ?? 0) + 1 }));
   }, [showMap]);
+
+  const handleLogin = useCallback(async (key: string): Promise<string | null> => {
+    const result = await login(key);
+    if ('error' in result) return result.error;
+    try {
+      if (result.role === 'familia') {
+        const home = await fetchFamilyHome();
+        setFamily(home);
+        setHouses({ type: 'FeatureCollection', features: [home.geojson] });
+        handleSelectHouse(home.casa.id_inmueble);
+        setStatusBanner(`Casa ${home.casa.id_inmueble}`);
+      } else {
+        const loaded = await fetchHouses();
+        setHouses(loaded);
+        showMap();
+        setStatusBanner(`${loaded.features.length} casas en el mapa`);
+      }
+      setRole(result.role);
+      setTab(result.role === 'equipo' ? 'zonas' : 'casas');
+      setDialog(null);
+      setPanelOpen(true);
+      setPicking(false);
+      setPickedPoint(null);
+      setSearchText('');
+      setPublicResult(null);
+      return null;
+    } catch {
+      logout();
+      return 'No se pudieron cargar las casas.';
+    }
+  }, [handleSelectHouse, showMap]);
 
   const handleSearch = async (text: string) => {
     const id = normalizePropertyId(text);
@@ -342,12 +379,64 @@ export function App() {
     setFitRequest((prev) => ({ n: (prev?.n ?? 0) + 1, all: !Object.values(next).some(Boolean) }));
   };
 
+  // Reportes para el personal y novedades para la familia
+  const refresh = useCallback(async () => {
+    if (role === 'equipo' || role === 'campo') await fetchReports().then(setReports, () => undefined);
+    if (role === 'familia') await fetchFamilyHome().then(setFamily, () => undefined);
+  }, [role]);
+  useEffect(() => {
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [refresh]);
+
+  const pendingReports = reports.filter((r) => r.estado === 'pendiente').length;
+  const marks = useMemo<MapMark[]>(
+    () => [
+      ...reports.map(({ id, latitud, longitud, estado, descripcion }) => ({
+        id,
+        lat: latitud,
+        lng: longitud,
+        kind: estado,
+        label: `${estado === 'aprobado' ? 'Por evaluar' : 'Reporte por revisar'}: ${descripcion}`,
+      })),
+      ...(pickedPoint ? [{ ...pickedPoint, id: 'elegido', kind: 'elegido' as const, label: 'Lugar de tu reporte' }] : []),
+    ],
+    [reports, pickedPoint]
+  );
+
+  const showPoint = (lat: number, lng: number) => {
+    showMap();
+    setFocusPoint((prev) => ({ lat, lng, n: (prev?.n ?? 0) + 1 }));
+  };
+
+  /** Lleva el mapa a una casa o zona, si este usuario puede verla. */
+  const handleSelectTarget = (scope: Scope, id: string) => {
+    if (scope === 'zona') handleSelectZoneId(id);
+    else if (houses?.features.some((h) => h.properties?.id_inmueble === id)) {
+      setHouseFilter(EMPTY_FILTER);
+      handleSelectHouse(id);
+    } else setStatusBanner(`${id} no está entre tus casas por visitar`);
+  };
+
+  const selectTab = (next: Tab) => {
+    // Las dos columnas de Registros necesitan espacio
+    if (next === 'registros') setPanelFull(true);
+    else if (tab === 'registros') setPanelFull(false);
+    if (next !== 'reportar') setPicking(false);
+    setTab(next);
+  };
+
+  const zoneName = (id: string) => zones.find((z) => z.id === id)?.nombre ?? id;
+
   const tabs: Array<[Tab, string]> =
     role === 'campo'
-      ? [['casas', 'Visitas'], ['zonas', 'Zonas']]
-      : role === 'funcionario'
-        ? [['zonas', 'Zonas'], ['plan', 'Plan'], ['casas', 'Casas'], ['datos', 'Datos']]
-        : [['zonas', 'Zonas'], ['plan', 'Plan'], ['casas', 'Mi casa']];
+      ? [['casas', 'Visitas'], ['zonas', 'Zonas'], ['registros', 'Registros']]
+      : role === 'equipo'
+        ? [['zonas', 'Zonas'], ['plan', 'Plan'], ['casas', 'Casas'], ['datos', 'Datos'], ['registros', pendingReports ? `Registros (${pendingReports})` : 'Registros']]
+        : role === 'familia'
+          ? [['casas', 'Mi casa'], ['historial', 'Historial'], ['mudarme', 'Mudarme'], ['reportar', 'Reportar']]
+          : [['zonas', 'Zonas'], ['plan', 'Plan'], ['casas', 'Mi casa'], ['reportar', 'Reportar']];
 
   return (
     <div className="app-shell">
@@ -361,7 +450,7 @@ export function App() {
             </span>
           </div>
         </div>
-        <form
+        {role !== 'familia' && <form
           className="topbar-search"
           role="search"
           onSubmit={(e) => {
@@ -376,7 +465,7 @@ export function App() {
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
           />
-        </form>
+        </form>}
         <div className="topbar-status" role="status">{statusBanner}</div>
         <div className="demo-pill">Datos de demostración</div>
         <div className="vision-picker" onKeyDown={(e) => e.key === 'Escape' && setVisionMenu(false)}>
@@ -401,6 +490,11 @@ export function App() {
             </div>
           )}
         </div>
+        {!isCrew && (
+          <button type="button" className="topbar-btn sos-btn" aria-label="Emergencia" onClick={() => setDialog('emergencia')}>
+            <Phone size={15} /> SOS
+          </button>
+        )}
         <button type="button" className="topbar-btn" title="Cómo usar GeoWarn" aria-label="Ayuda" onClick={() => setDialog('ayuda')}>
           <CircleHelp size={17} />
         </button>
@@ -409,8 +503,8 @@ export function App() {
             <LogIn size={15} /> Entrar
           </button>
         ) : (
-          <button type="button" className="topbar-btn with-text" onClick={handleLogout} title="Cerrar sesión">
-            <LogOut size={15} /> {role === 'campo' ? 'Campo' : 'Funcionario'}
+          <button type="button" className="topbar-btn with-text" onClick={handleLogout} title={`${ROLE_LABELS[role].full}. Cerrar sesión`}>
+            <LogOut size={15} /> <span>{ROLE_LABELS[role].short}</span>
           </button>
         )}
       </header>
@@ -436,7 +530,16 @@ export function App() {
             savePreference('geowarn-casas', String(scale));
           }}
           focusHouse={focusHouse}
-          canEdit={role === 'funcionario'}
+          canEdit={role === 'equipo'}
+          canSimulate={role !== 'familia'}
+          picking={picking}
+          onPick={(lat, lng) => {
+            setPickedPoint({ lat, lng });
+            setPicking(false);
+            setPanelOpen(true);
+          }}
+          marks={marks}
+          focusPoint={focusPoint}
           filters={filters}
           onToggleFilter={handleToggleFilter}
           selectedIndex={selectedIndex}
@@ -458,7 +561,7 @@ export function App() {
                   role="tab"
                   aria-selected={tab === id}
                   className={`tab-btn ${tab === id ? 'active' : ''}`}
-                  onClick={() => setTab(id)}
+                  onClick={() => selectTab(id)}
                 >
                   {label}
                 </button>
@@ -475,6 +578,9 @@ export function App() {
               <span>{panelFull ? 'Reducir' : 'Ampliar'}</span>
             </button>
           </div>
+          {isCrew && (
+            <EmergencyAlerts onSelectHouse={(id) => handleSelectTarget('inmueble', id)} />
+          )}
           <div className="tab-content" key={tab}>
             {tab === 'zonas' && <RainAlert zones={zones} onSelectZone={handleSelectZone} />}
             {tab === 'zonas' && (
@@ -486,6 +592,7 @@ export function App() {
                 vision={vision}
                 dark={dark}
                 full={panelFull}
+                extra={role === 'campo' ? (id) => <VisitBar target={{ tipo: 'zona', objetivo: id }} visits={visits} onSave={saveVisit} /> : undefined}
               />
             )}
             {tab === 'plan' && plan && (
@@ -502,20 +609,72 @@ export function App() {
             {tab === 'casas' && role === 'publico' && (
               <PublicHousePanel result={publicResult} message={publicMessage} onSearch={handleSearch} />
             )}
-            {tab === 'casas' && role !== 'publico' && houses && (
+            {tab === 'casas' && family && (
+              <>
+                <RainAlert zones={zones} onSelectZone={handleSelectZone} onlyZone={family.casa.id_zona} />
+                <FamilyHomePanel home={family} onShowHouse={() => handleSelectHouse(family.casa.id_inmueble)} />
+              </>
+            )}
+            {tab === 'historial' && family && <FamilyHistoryPanel home={family} />}
+            {tab === 'mudarme' && <MovePanel zones={zones} onShowZone={handleSelectZoneId} />}
+            {tab === 'reportar' && (
+              <ReportForm
+                point={pickedPoint}
+                picking={picking}
+                onPick={() => {
+                  showMap();
+                  setPicking((on) => !on);
+                }}
+                onSent={() => setPickedPoint(null)}
+              />
+            )}
+            {tab === 'registros' && isCrew && (
+              <RecordsPanel
+                role={role}
+                reports={reports}
+                version={JSON.stringify([visits, reports])}
+                onSelect={handleSelectTarget}
+                onShowReport={(report) => showPoint(report.latitud, report.longitud)}
+                onResolveReport={async (id, estado) => {
+                  await resolveReport(id, estado);
+                  await refresh();
+                }}
+              />
+            )}
+            {tab === 'casas' && role === 'campo' && (
+              <AgendaPanel
+                visits={visits}
+                unsent={unsent}
+                error={visitError}
+                zoneName={zoneName}
+                onSave={saveVisit}
+                onSelect={(target) => handleSelectTarget(target.tipo, target.objetivo)}
+              />
+            )}
+            {tab === 'casas' && isCrew && houses && (
               <HouseListPanel
                 houses={houses}
                 role={role}
                 filter={houseFilter}
                 onFilter={handleFilter}
                 onSelectHouse={handleSelectHouse}
+                visits={visits}
+                onSaveVisit={saveVisit}
               />
             )}
-            {tab === 'datos' && role === 'funcionario' && <AuditRiskPanel geoJson={geoJson} plan={plan} onSelectZone={handleSelectZoneId} />}
+            {tab === 'datos' && role === 'equipo' && <AuditRiskPanel geoJson={geoJson} plan={plan} onSelectZone={handleSelectZoneId} />}
           </div>
         </aside>
       </main>
       {dialog === 'entrar' && <LoginDialog onLogin={handleLogin} onClose={() => setDialog(null)} />}
+      {dialog === 'emergencia' && (
+        <EmergencyDialog
+          houseId={family?.casa.id_inmueble ?? null}
+          pending={family?.aviso_pendiente ?? false}
+          onSent={() => void refresh()}
+          onClose={() => setDialog(null)}
+        />
+      )}
       {dialog === 'ayuda' && <Tutorial role={role} dark={dark} onClose={() => setDialog(null)} />}
     </div>
   );

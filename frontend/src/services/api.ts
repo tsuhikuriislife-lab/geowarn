@@ -11,6 +11,8 @@ import type {
   ServiceHealth,
 } from '../types/geowarn';
 import type { PreventionPlan, PublicProperty, Role } from '../types/plan';
+import type { EmergencyAlert, FamilyHome, PropertyHistory, RecordEntry, Report, ReportDraft, ZoneHistory } from '../types/records';
+import type { Visit } from '../utils/visits';
 
 export const API_CONFIG = {
   dataUrl: (import.meta.env.VITE_DATA_API_URL || 'http://localhost:8001').replace(/\/+$/, ''),
@@ -287,7 +289,8 @@ export async function fetchPreventionPlan(): Promise<PreventionPlan> {
 
 /** Devuelve el rol de la clave, o un error legible. */
 export async function login(key: string): Promise<{ role: Role } | { error: string }> {
-  accessKey = key;
+  // Las cabeceras solo aceptan letras simples; una clave con otras no puede ser válida
+  accessKey = key.replace(/[^\x20-\x7e]/g, '');
   try {
     const { rol } = await fetchJson<{ rol: Role }>(`${API_CONFIG.dataUrl}/api/v1/session`);
     return { role: rol };
@@ -296,7 +299,7 @@ export async function login(key: string): Promise<{ role: Role } | { error: stri
     return {
       error:
         error instanceof HttpError && error.status === 401
-          ? 'Esa clave no es válida.'
+          ? 'Esos datos no son correctos. Revísalos e inténtalo de nuevo.'
           : 'No hay conexión con el servidor. Enciende el backend e inténtalo de nuevo.',
     };
   }
@@ -447,3 +450,76 @@ export async function triggerAutoDispatch(payload: {
     10000
   );
 }
+
+const DATA = `${API_CONFIG.dataUrl}/api/v1`;
+
+function send<T>(method: 'POST' | 'PUT', path: string, body: unknown = {}): Promise<T> {
+  return fetchJson<T>(`${DATA}${path}`, { method, body: JSON.stringify(body) }, 5000);
+}
+
+/** El servidor entendió la petición y la rechazó: repetirla no serviría. */
+export const isRejected = (error: unknown): boolean => error instanceof HttpError && error.status === 422;
+
+export const fetchVisits = (): Promise<Visit[]> => fetchJson<Visit[]>(`${DATA}/visits`, undefined, 5000);
+
+export const putVisit = ({ id, ...visit }: Visit): Promise<Visit> =>
+  send<Visit>('PUT', `/visits/${encodeURIComponent(id)}`, {
+    tipo: visit.tipo,
+    objetivo: visit.objetivo,
+    estado: visit.estado,
+    fecha: visit.fecha,
+    resultado: visit.resultado,
+    nota: visit.nota,
+  });
+
+export const fetchRecords = (): Promise<RecordEntry[]> => fetchJson<RecordEntry[]>(`${DATA}/records`, undefined, 8000);
+
+export const fetchFamilyHome = (): Promise<FamilyHome> => fetchJson<FamilyHome>(`${DATA}/family/home`, undefined, 8000);
+
+export const fetchZoneHistory = (id: string): Promise<ZoneHistory> =>
+  fetchJson<ZoneHistory>(`${DATA}/history/zone/${encodeURIComponent(id)}`, undefined, 5000);
+
+export const fetchPropertyHistory = (id: string): Promise<PropertyHistory> =>
+  fetchJson<PropertyHistory>(`${DATA}/history/property/${encodeURIComponent(id)}`, undefined, 5000);
+
+export async function fetchFamilyKey(id: string): Promise<string | null> {
+  try {
+    return (await fetchJson<{ clave: string }>(`${DATA}/family/key/${encodeURIComponent(id)}`)).clave;
+  } catch {
+    return null;
+  }
+}
+
+export const fetchReports = (): Promise<Report[]> => fetchJson<Report[]>(`${DATA}/reports`, undefined, 5000);
+
+/** Devuelve un mensaje de error, o null si se envió. */
+export async function sendReport(report: ReportDraft): Promise<string | null> {
+  try {
+    await send('POST', '/reports', report);
+    return null;
+  } catch (error) {
+    const status = error instanceof HttpError ? error.status : 0;
+    if (status === 422) return 'Revisa el punto: debe estar dentro del área de Barranquilla.';
+    if (status === 429) return 'Ya enviaste varios reportes. Espera unos minutos.';
+    return 'No se pudo enviar. Inténtalo más tarde.';
+  }
+}
+
+async function succeeds(request: Promise<unknown>): Promise<boolean> {
+  try {
+    await request;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const resolveReport = (id: string, estado: 'aprobado' | 'descartado'): Promise<boolean> =>
+  succeeds(send('POST', `/reports/${encodeURIComponent(id)}/resolve`, { estado }));
+
+export const sendAlert = (mensaje: string): Promise<boolean> => succeeds(send('POST', '/family/alert', { mensaje }));
+
+export const fetchAlerts = (): Promise<EmergencyAlert[]> => fetchJson<EmergencyAlert[]>(`${DATA}/alerts`, undefined, 5000);
+
+export const resolveAlert = (id: string): Promise<boolean> =>
+  succeeds(send('POST', `/alerts/${encodeURIComponent(id)}/resolve`));

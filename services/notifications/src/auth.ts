@@ -22,7 +22,7 @@ export function requireStaff(lookup: RoleLookup): RequestHandler {
       res.status(status).json({ error, message, details: {} });
     };
     if (!key) {
-      deny(401, "unauthorized", "Se necesita una clave de funcionario.");
+      deny(401, "unauthorized", "Se necesita la clave del equipo responsable.");
       return;
     }
     let role: string | null;
@@ -32,8 +32,8 @@ export function requireStaff(lookup: RoleLookup): RequestHandler {
       deny(503, "auth_unavailable", "No se pudo comprobar la clave. Verifica el servicio de datos.");
       return;
     }
-    if (role === null) deny(401, "unauthorized", "Se necesita una clave de funcionario.");
-    else if (role !== "funcionario") deny(403, "forbidden", "Solo para funcionarios.");
+    if (role === null) deny(401, "unauthorized", "Se necesita la clave del equipo responsable.");
+    else if (role !== "equipo") deny(403, "forbidden", "Solo para el equipo responsable.");
     else next();
   };
 }

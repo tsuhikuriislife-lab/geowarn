@@ -19,7 +19,7 @@ from app.risk_analysis import (
 )
 
 Medida = Literal["reubicar", "mitigar", "vigilar", "comunicar"]
-Rol = Literal["funcionario", "campo"]
+Rol = Literal["equipo", "campo", "familia"]
 
 MEDIDAS: tuple[Medida, ...] = ("reubicar", "mitigar", "vigilar", "comunicar")
 NIVELES = ("critico", "alto", "medio", "bajo")
@@ -297,7 +297,7 @@ def needs_visit(prop: dict[str, Any]) -> bool:
 
 def build_property_geojson(plan: list[dict[str, Any]], role: Rol) -> dict[str, Any]:
     """GeoJSON casa por casa. Campo solo recibe sus visitas, sin datos de los hogares."""
-    staff = role == "funcionario"
+    staff = role == "equipo"
     features = []
     for prop in plan:
         if not staff and not needs_visit(prop):

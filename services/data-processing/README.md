@@ -33,7 +33,11 @@ Microservicio backend en **Python + FastAPI + PySpark** (puerto `8001`) encargad
 | --- | --- | --- |
 | `GET` | `/health` | Estado del servicio, motor activo (`pyspark` / `python-fallback`), disponibilidad de Java/PySpark y conteo de registros cargados. |
 | `GET` | `/api/v1/prevention-plan` | Plan de prevención por zona, solo totales (público). |
-| `GET` | `/api/v1/prevention-plan/properties` | Medida por inmueble (clave de campo o funcionario). |
+| `GET` | `/api/v1/prevention-plan/properties` | Medida por inmueble (clave de campo o del equipo). |
+| `GET` `PUT` | `/api/v1/visits` | Visitas hechas y agendadas (campo y equipo). |
+| `GET` | `/api/v1/records` | Histórico de zonas e inmuebles (campo y equipo). |
+| `GET` | `/api/v1/family/home` | Casa e historial de una familia. |
+| `POST` | `/api/v1/reports` | Reporte anónimo de algo que falta en el mapa. |
 | `GET` | `/api/v1/public/property/{id}` | Nivel de riesgo y qué hacer (público). |
 | `GET` | `/api/v1/session` | Rol de la clave enviada en `X-GeoWarn-Key`. |
 | `GET` | `/api/v1/audit/data-quality` | Reporte completo de anomalías detectadas y corregidas en `inmuebles.csv`. |
@@ -65,8 +69,12 @@ docker run -p 8001:8001 \
   geowarn-data-processing
 ```
 
+Los permisos de cada ruta están en [docs/api-contracts.md](../../docs/api-contracts.md).
+
 ## Claves y archivos de resultados
 
-`data-quality`, `risk-points` y `risk-summary` con filtros exigen la clave de funcionario en `X-GeoWarn-Key`. Defínela en `GEOWARN_KEYS` dentro de `.env` (ver `.env.example`).
+`data-quality`, `risk-points` y `risk-summary` con filtros exigen la clave del equipo en `X-GeoWarn-Key`. Defínela en `GEOWARN_KEYS` dentro de `.env` (ver `.env.example`).
+
+Las visitas, los reportes y los avisos se guardan en `registros/geowarn.db` (cámbialo con `GEOWARN_DB`). Borrar ese archivo también cambia las claves de las familias.
 
 Para regenerar `entregables/` y el respaldo público del frontend: `python scripts/export_results.py`.

@@ -4,7 +4,7 @@ import type { Role } from '../types/plan';
 import { getHouseImage } from '../utils/houseIcon';
 import { RISK_LABELS, RISK_LEVELS, type RiskLevel } from '../utils/riskLevels';
 
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (!ref.current?.open) ref.current?.showModal();
@@ -27,6 +27,8 @@ interface LoginDialogProps {
 
 /** `onLogin` devuelve un mensaje de error, o null si la clave es válida. */
 export function LoginDialog({ onLogin, onClose }: LoginDialogProps) {
+  const [isFamily, setIsFamily] = useState(false);
+  const [house, setHouse] = useState('');
   const [key, setKey] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -36,14 +38,27 @@ export function LoginDialog({ onLogin, onClose }: LoginDialogProps) {
         onSubmit={async (e) => {
           e.preventDefault();
           setBusy(true);
-          setError((await onLogin(key.trim())) ?? '');
+          setError((await onLogin(isFamily ? `${house.trim()}:${key.trim()}` : key.trim())) ?? '');
           setBusy(false);
         }}
       >
-        <p>Solo para funcionarios y equipo de campo. La vista pública no necesita clave.</p>
+        <div className="order-switch" role="group" aria-label="Quién eres">
+          <button type="button" aria-pressed={!isFamily} onClick={() => { setIsFamily(false); setError(''); }}>Equipo o campo</button>
+          <button type="button" aria-pressed={isFamily} onClick={() => { setIsFamily(true); setError(''); }}>Soy familia</button>
+        </div>
+        <p>
+          {isFamily
+            ? 'Escribe el código de tu casa y la clave que te dio el equipo.'
+            : 'Para el equipo responsable de la prevención del riesgo y los funcionarios de campo.'}
+        </p>
+        {isFamily && (
+          <div className="search-form">
+            <input aria-label="Código de tu casa" placeholder="Código de tu casa. Ej.: 483" value={house} onChange={(e) => setHouse(e.target.value)} />
+          </div>
+        )}
         <div className="search-form">
-          <input type="password" autoFocus aria-label="Clave de acceso" placeholder="Clave de acceso" autoComplete="current-password" value={key} onChange={(e) => setKey(e.target.value)} />
-          <button type="submit" className="btn-sm btn-primary" disabled={busy || !key.trim()}>{busy ? 'Comprobando…' : 'Entrar'}</button>
+          <input type="password" autoFocus aria-label="Clave de acceso" placeholder={isFamily ? 'Clave de tu casa' : 'Clave de acceso'} autoComplete="current-password" value={key} onChange={(e) => setKey(e.target.value)} />
+          <button type="submit" className="btn-sm btn-primary" disabled={busy || !key.trim() || (isFamily && !house.trim())}>{busy ? 'Comprobando…' : 'Entrar'}</button>
         </div>
         {error && <p className="form-message" role="alert">{error}</p>}
       </form>
@@ -63,17 +78,28 @@ const STEPS: Record<Role, Step[]> = {
   publico: [
     ['🗺️', 'Mira tu zona', 'El mapa muestra las zonas con riesgo. Acércate con la rueda del ratón o los botones + y −, y pulsa una zona para saber más.'],
     ['🏠', 'Consulta tu casa', 'En la pestaña «Mi casa» escribe tu código. Verás tu nivel de riesgo y qué hacer.'],
+    ['📍', 'Avisa si falta algo', 'En «Reportar» marca en el mapa una casa o zona que no aparece. Es anónimo. En una emergencia, usa el botón rojo «SOS».'],
     ['🛡️', 'Conoce el plan', 'En «Plan» verás qué zonas se atienden primero y por qué. No mostramos datos de las familias.'],
   ],
+  familia: [
+    ['🏠', 'Tu casa', 'En «Mi casa» ves tu nivel de riesgo, qué hacer y tu próxima visita. El mapa muestra solo tu casa.'],
+    ['🕑', 'Tu historial', 'En «Historial» está lo que ha pasado en tu casa y en tu zona.'],
+    ['🧳', '¿Piensas mudarte?', 'En «Mudarme» compara otras zonas o casas antes de decidir.'],
+    ['🆘', 'Si hay una emergencia', 'Pulsa «SOS» para llamar al 123 y avisar al equipo.'],
+  ],
   campo: [
-    ['📋', 'Empieza por tu lista', 'En «Visitas» están las casas por visitar, de la más a la menos urgente, con el motivo.'],
+    ['📋', 'Empieza por tu lista', 'En «Visitas» están primero las que agendaste y luego las casas por visitar, de la más a la menos urgente.'],
+    ['📅', 'Registra o agenda', 'Debajo de cada casa o zona puedes registrar una visita hecha o agendar una futura. Sin internet también: se envía al volver la conexión.'],
+    ['🗂️', 'Consulta lo anterior', 'En «Registros» están los eventos y las visitas, con buscador y filtros.'],
     ['📍', 'Ubica la casa', 'Pulsa una casa de la lista, o escribe su código en el buscador de arriba, y el mapa te lleva a ella.'],
     ['🔎', 'Filtra tu recorrido', 'Elige tu barrio o localidad: el mapa te lleva allí y muestra solo esas casas.'],
   ],
-  funcionario: [
+  equipo: [
     ['🗺️', 'Ubica lo urgente', 'Las zonas y casas críticas emiten ondas rojas. Pulsa una casa para ver su puntaje y qué lo sube.'],
     ['🛡️', 'Revisa el plan', 'En «Plan» está el orden de las zonas, la medida de cada una y cuánto bajaría el riesgo.'],
     ['📋', 'Encuentra casas', 'En «Casas» filtra por barrio, zona o medida. También puedes buscar por código arriba.'],
+    ['🗂️', 'Registros y reportes', 'En «Registros» está el histórico por zonas e inmuebles. Allí también apruebas los reportes ciudadanos.'],
+    ['🔑', 'Clave para una familia', 'Busca la casa, pulsa su ficha en el mapa y luego «Ver clave de la familia».'],
     ['📊', 'Datos y alertas', 'En «Datos» están los indicadores, la lluvia y el envío de alertas de prueba.'],
   ],
 };
@@ -89,17 +115,17 @@ function ButtonsGuide({ role }: { role: Role }) {
   return (
     <ul className="guide-list">
       <li><MapIcon size={18} /><span><b>Tipo de mapa:</b> claro, oscuro, calles, satélite o relieve. Con el oscuro, toda la app se oscurece.</span></li>
-      {role === 'funcionario' && <li><MapPinPlus size={18} /><span><b>Añadir punto:</b> púlsalo y luego pulsa el mapa para marcar un lugar.</span></li>}
+      {role === 'equipo' && <li><MapPinPlus size={18} /><span><b>Añadir punto:</b> púlsalo y luego pulsa el mapa para marcar un lugar.</span></li>}
       <li><Globe size={18} /><span><b>Globo 3D:</b> muestra la Tierra girando. Pulsa la marca o «Volver al mapa» para regresar.</span></li>
       <li><Crosshair size={18} /><span><b>Ver todo:</b> aleja el mapa hasta que se ven todas las zonas.</span></li>
-      <li><RotateCcw size={18} /><span><b>Recargar:</b> vuelve a cargar las zonas{role === 'funcionario' ? ' y borra los puntos que añadiste' : ''}.</span></li>
-      <li><Layers size={18} /><span><b>Capas:</b> elige qué se ve en el mapa{role === 'publico' ? '' : ' y el tamaño de las casas'}. Lo explicamos en el siguiente paso.</span></li>
+      <li><RotateCcw size={18} /><span><b>Recargar:</b> vuelve a cargar las zonas{role === 'equipo' ? ' y borra los puntos que añadiste' : ''}.</span></li>
+      <li><Layers size={18} /><span><b>Capas:</b> elige qué se ve en el mapa{role === 'publico' || role === 'familia' ? '' : ' y el tamaño de las casas'}. Lo explicamos en el siguiente paso.</span></li>
     </ul>
   );
 }
 
 function LayersGuide({ role }: { role: Role }) {
-  const houses = role !== 'publico';
+  const houses = role === 'campo' || role === 'equipo';
   return (
     <ul className="guide-list">
       <li><span aria-hidden="true">💧</span><span><b>Inundación, deslizamiento e incendio:</b> muestran u ocultan las zonas con esa amenaza{houses ? ' y sus casas' : ''}.</span></li>

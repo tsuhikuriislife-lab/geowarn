@@ -16,7 +16,8 @@ def _make_client() -> TestClient:
     settings = Settings(
         samples_dir=resolve_samples_dir(),
         engine_mode="python",
-        access_keys={"funcionario": "clave-f", "campo": "clave-c"},
+        access_keys={"equipo": "clave-f", "campo": "clave-c"},
+        db_path=":memory:",
     )
     return TestClient(create_app(settings))
 

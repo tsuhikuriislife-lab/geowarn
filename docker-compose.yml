@@ -23,12 +23,14 @@ services:
       PORT: "8001"
       SAMPLES_DIR: /data/samples
       GEOWARN_KEYS: "${GEOWARN_KEYS:-}"
+      GEOWARN_DB: /data/registros/geowarn.db
       SPARK_MASTER: "${SPARK_MASTER:-local[*]}"
       SPARK_APP_NAME: "${SPARK_APP_NAME:-GeoWarnDataProcessing}"
       CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}"
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
     volumes:
       - "${SAMPLES_DIR:-./sample_datos_reto_prevencion (1)}:/data/samples:ro"
+      - geowarn-registros:/data/registros
     networks:
       - geowarn-net
     restart: unless-stopped
@@ -126,3 +128,6 @@ services:
 networks:
   geowarn-net:
     driver: bridge
+
+volumes:
+  geowarn-registros:

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ChevronRight, Info } from 'lucide-react';
 import { getHazardLabel } from '../utils/hazardStyles';
 import { getHouseImage } from '../utils/houseIcon';
@@ -16,9 +16,11 @@ interface ZoneListPanelProps {
   dark: boolean;
   /** Panel a pantalla completa: caben todas las zonas. */
   full: boolean;
+  /** Contenido debajo de cada zona, p. ej. sus visitas. */
+  extra?: (zoneId: string) => ReactNode;
 }
 
-export function ZoneListPanel({ zones, zoneRisks, selectedZoneId, onSelectZone, vision, dark, full }: ZoneListPanelProps) {
+export function ZoneListPanel({ zones, zoneRisks, selectedZoneId, onSelectZone, vision, dark, full, extra }: ZoneListPanelProps) {
   const [expanded, setExpanded] = useState(false);
   const ranked = zones
     .flatMap((zone) => (zoneRisks[zone.id] ? [{ zone, risk: zoneRisks[zone.id] }] : []))
@@ -41,8 +43,8 @@ export function ZoneListPanel({ zones, zoneRisks, selectedZoneId, onSelectZone, 
 
       <div className="zone-list">
         {visible.map(({ zone, risk }) => (
+          <div key={zone.id} className="house-item">
           <button
-            key={zone.id}
             type="button"
             className={`zone-row ${zone.id === selectedZoneId ? 'is-selected' : ''}`}
             onClick={() => onSelectZone(zone)}
@@ -59,6 +61,8 @@ export function ZoneListPanel({ zones, zoneRisks, selectedZoneId, onSelectZone, 
             <span className={`zone-badge tone-${risk.level}`}>{RISK_LABELS[risk.level]}</span>
             <ChevronRight size={15} />
           </button>
+          {extra?.(zone.id)}
+          </div>
         ))}
       </div>
 

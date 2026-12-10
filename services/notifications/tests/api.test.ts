@@ -4,7 +4,7 @@ import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 
 const roleLookup = async (key: string) =>
-  ({ "clave-f": "funcionario", "clave-c": "campo" })[key] ?? null;
+  ({ "clave-f": "equipo", "clave-c": "campo" })[key] ?? null;
 
 type TestApp = ReturnType<typeof createApp>["app"];
 const request = (app: TestApp) => supertest.agent(app).set("X-GeoWarn-Key", "clave-f");
@@ -211,7 +211,7 @@ describe("Protección de los avisos", () => {
     vi.unstubAllGlobals();
   });
 
-  it.each(paths)("%s exige clave de funcionario", async (path) => {
+  it.each(paths)("%s exige la clave del equipo", async (path) => {
     const { app } = createApp({ config, roleLookup });
     expect((await supertest(app).post(path).send({})).status).toBe(401);
     expect((await supertest(app).post(path).set("X-GeoWarn-Key", "mala").send({})).status).toBe(401);

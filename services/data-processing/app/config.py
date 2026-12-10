@@ -62,16 +62,22 @@ class Settings:
         default_factory=lambda: os.getenv("SPARK_DRIVER_MEMORY", "1g")
     )
     log_level: str = field(default_factory=lambda: os.getenv("LOG_LEVEL", "INFO").upper())
-    # Claves de acceso por rol: "funcionario:clave1,campo:clave2". Sin claves no hay acceso.
+    # Claves por usuario: "equipo:clave1,campo:clave2". Sin claves no hay acceso.
+    # "funcionario" es el nombre anterior de "equipo" y se sigue aceptando.
     access_keys: dict[str, str] = field(
         repr=False,
         default_factory=lambda: {
-            role.strip(): key.strip()
+            {"funcionario": "equipo"}.get(role.strip(), role.strip()): key.strip()
             for role, _, key in (
                 pair.partition(":") for pair in os.getenv("GEOWARN_KEYS", "").split(",")
             )
-            if role.strip() in {"funcionario", "campo"} and key.strip()
+            if role.strip() in {"equipo", "funcionario", "campo"} and key.strip()
         },
+    )
+    # Base de datos de visitas, reportes y avisos.
+    db_path: str = field(
+        default_factory=lambda: os.getenv("GEOWARN_DB")
+        or str(SERVICE_ROOT / "registros" / "geowarn.db")
     )
     cors_origins: tuple[str, ...] = field(
         default_factory=lambda: tuple(

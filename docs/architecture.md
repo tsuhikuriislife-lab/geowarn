@@ -127,11 +127,12 @@ Un principio central de GeoWarn es distinguir entre **amenaza del sitio** (`nive
 ### 4.1 `frontend/` (Puerto `3000`)
 - **Mapa Interactivo:** Renderiza `zonas_amenaza.geojson` (inundación, deslizamiento, incendio forestal y cauces) y puntos de riesgo enriquecidos (`GET /api/v1/geojson/risk-points`) con capas activables/desactivables.
 - **Globo 3D (Three.js):** La Tierra en rotación, con animación de zoom hacia el mapa. Se crea una sola vez y se pinta fuera del hilo principal (Web Worker), para no congelar la página.
-- **Vistas por rol:** Público (datos agregados y consulta por código), Campo (visitas) y Funcionario (casas, filtros y alertas).
+- **Vistas por rol:** Público (datos agregados y reportes), Familia (su casa e historial), Funcionario de campo (visitas y registros) y Equipo responsable (todo). Las visitas hechas sin internet se envían al volver la conexión.
 - **Plan de prevención y accesibilidad:** Medidas, costos y orden de atención; panel ampliable a toda la pantalla, modo oscuro y modos para daltonismo.
 - **Panel de Auditoría Socioeconómica y Alertas:** Consume los 3 microservicios vía `VITE_DATA_API_URL`, `VITE_AI_API_URL` y `VITE_NOTIFICATIONS_API_URL`, con fallback local para operar incluso sin backends activos.
 
 ### 4.2 `services/data-processing/` (Puerto `8001`)
+- **Registros compartidos (SQLite):** Visitas, reportes ciudadanos y avisos de emergencia. Los permisos de cada usuario se comprueban aquí.
 - **Motor ETL con PySpark:** Ingesta y limpieza reproducible del dataset sintético, detectando y corrigiendo:
   - 5 filas duplicadas en `inmuebles.csv`
   - 3 pares de coordenadas `latitud`/`longitud` invertidas

@@ -1,6 +1,12 @@
 import type { RiskLevel } from '../utils/riskLevels';
 
-export type Role = 'publico' | 'campo' | 'funcionario';
+export type Role = 'publico' | 'familia' | 'campo' | 'equipo';
+
+export const ROLE_LABELS: Record<Exclude<Role, 'publico'>, { short: string; full: string }> = {
+  equipo: { short: 'Equipo de prevención', full: 'Equipo responsable de la prevención del riesgo' },
+  campo: { short: 'Funcionario de campo', full: 'Funcionario de campo' },
+  familia: { short: 'Mi familia', full: 'Familia' },
+};
 export type Measure = 'reubicar' | 'mitigar' | 'vigilar' | 'comunicar';
 
 export const MEASURES: Measure[] = ['reubicar', 'mitigar', 'vigilar', 'comunicar'];

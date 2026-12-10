@@ -1,10 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Download } from 'lucide-react';
 import type { HazardFeatureCollection } from '../types/geowarn';
 import { EMPTY_FILTER, MEASURE_INFO, MEASURES, type HouseFilter, type Measure, type Role } from '../types/plan';
 import { getHazardLabel } from '../utils/hazardStyles';
-import { readVisits, saveVisits, visitsToCsv, type Visit } from '../utils/visits';
-import { VisitForm } from './VisitForm';
+import type { Visit } from '../utils/visits';
+import { VisitBar } from './VisitForm';
 import { matchesFilter } from '../utils/houses';
 import { getRiskLevel, getScore, RISK_LABELS, RISK_LEVELS } from '../utils/riskLevels';
 
@@ -16,30 +15,14 @@ interface HouseListPanelProps {
   filter: HouseFilter;
   onFilter: (filter: HouseFilter) => void;
   onSelectHouse: (id: string) => void;
+  visits: Visit[];
+  onSaveVisit: (visit: Visit) => void;
 }
 
-export function HouseListPanel({ houses, role, filter, onFilter, onSelectHouse }: HouseListPanelProps) {
+export function HouseListPanel({ houses, role, filter, onFilter, onSelectHouse, visits, onSaveVisit }: HouseListPanelProps) {
   const [shown, setShown] = useState(PAGE);
   const visible = useMemo(() => houses.features.filter((h) => matchesFilter(h, filter)), [houses, filter]);
-  const [visits, setVisits] = useState(readVisits);
   const active = Object.values(filter).some(Boolean);
-
-  const saveVisit = (id: string, visit: Visit): boolean => {
-    const next = { ...readVisits(), [id]: visit };
-    if (!saveVisits(next)) return false;
-    setVisits(next);
-    return true;
-  };
-
-  const downloadVisits = () => {
-    // El BOM hace que Excel lea bien las tildes
-    const url = URL.createObjectURL(new Blob(['\ufeff', visitsToCsv(visits)], { type: 'text/csv' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'visitas.csv';
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
 
   // Cada lista solo ofrece valores compatibles con los demás filtros
   const options = (key: keyof HouseFilter) =>
@@ -93,12 +76,6 @@ export function HouseListPanel({ houses, role, filter, onFilter, onSelectHouse }
         )}
       </div>
 
-      {role === 'campo' && Object.keys(visits).length > 0 && (
-        <button type="button" className="btn-sm" onClick={downloadVisits}>
-          <Download size={14} /> Descargar visitas ({Object.keys(visits).length})
-        </button>
-      )}
-
       <div className="zone-list">
         {visible.slice(0, shown).map((house) => {
           const p = house.properties;
@@ -116,11 +93,7 @@ export function HouseListPanel({ houses, role, filter, onFilter, onSelectHouse }
                 <span className={`zone-badge tone-${level}`}>{RISK_LABELS[level]}</span>
               </button>
               {role === 'campo' && (
-                <VisitForm
-                  id={String(p.id_inmueble)}
-                  visit={visits[String(p.id_inmueble)]}
-                  onSave={(visit) => saveVisit(String(p.id_inmueble), visit)}
-                />
+                <VisitBar target={{ tipo: 'inmueble', objetivo: String(p.id_inmueble) }} visits={visits} onSave={onSaveVisit} />
               )}
             </div>
           );
