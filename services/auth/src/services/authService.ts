@@ -49,7 +49,7 @@ export class AuthService {
       const fieldHash = await bcrypt.hash('GeoWarn2026!', this.config.bcryptRounds);
 
       await this.users.seedUserIfMissing({
-        email: 'funcionario@geowarn.local',
+        email: 'equipo@geowarn.local',
         password_hash: staffHash,
         full_name: 'Funcionario Gestión del Riesgo',
         role: 'funcionario',
