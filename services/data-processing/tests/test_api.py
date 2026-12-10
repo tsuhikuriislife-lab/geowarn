@@ -8,10 +8,15 @@ from app.config import Settings, resolve_samples_dir
 from app.main import create_app
 
 
+STAFF = {"X-GeoWarn-Key": "clave-f"}
+FIELD = {"X-GeoWarn-Key": "clave-c"}
+
+
 def _make_client() -> TestClient:
     settings = Settings(
         samples_dir=resolve_samples_dir(),
         engine_mode="python",
+        access_keys={"funcionario": "clave-f", "campo": "clave-c"},
     )
     return TestClient(create_app(settings))
 
@@ -31,7 +36,7 @@ def test_health_endpoint() -> None:
 
 def test_data_quality_audit_endpoint() -> None:
     with _make_client() as client:
-        response = client.get("/api/v1/audit/data-quality")
+        response = client.get("/api/v1/audit/data-quality", headers=STAFF)
         assert response.status_code == 200
         body = response.json()
         assert body["total_raw_records"] == 915
@@ -77,6 +82,7 @@ def test_geojson_risk_points_endpoint_and_filters() -> None:
         response = client.get(
             "/api/v1/geojson/risk-points",
             params={"solo_construcciones_2026": "true", "limit": 10},
+            headers=STAFF,
         )
         assert response.status_code == 200
         body = response.json()

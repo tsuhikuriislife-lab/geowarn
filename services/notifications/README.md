@@ -13,7 +13,7 @@ In `hogares.csv` (1,220 households), contact preferences and consent are modeled
   - `Llamada` (206 households) -> automated fallback to `sms` (recording `original_channel: "Llamada"` in metadata)
   - `Visita presencial` (191 households) -> flagged as `skipped` with `reason: "requires_field_visit"` and `manual_escalation: true` so municipal risk-management teams can dispatch field crews
 - `telefono_enmascarado`: e.g. `300***1234` (accepted alongside E.164 numbers like `+573001234567` for safe local dry-run testing)
-- `acepta_notificaciones`: Habeas Data consent flag (`True` = 992, `False` = 228). Households with `acepta_notificaciones=false` are automatically skipped (`reason: "habeas_data_opt_out"`) unless `override_consent_for_critical: true` is explicitly passed for `critica` life-safety alerts.
+- `acepta_notificaciones`: Habeas Data consent flag (`True` = 992, `False` = 228). Households with `acepta_notificaciones=false` are automatically skipped (`reason: "habeas_data_opt_out"`); there is no override.
 - `email`: Supported for institutional/municipal coordinators and households with email addresses.
 
 ## Pluggable Channel Providers

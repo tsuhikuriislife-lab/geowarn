@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -164,7 +165,21 @@ def _load_zonas_metadata(samples_dir: Path) -> dict[str, dict[str, Any]]:
             }
         elif existing.get("umbral_lluvia_mm_h") is None and props.get("umbral_lluvia_mm_h") is not None:
             existing["umbral_lluvia_mm_h"] = _to_float(props.get("umbral_lluvia_mm_h"))
+    for feature in payload.get("features", []):
+        props = feature.get("properties") or {}
+        zone = zones.get(props.get("id_zona"))
+        if zone and feature["geometry"]["type"] == "LineString":
+            coords = feature["geometry"]["coordinates"]
+            length = sum(_distance_m(a, b) for a, b in zip(coords, coords[1:]))
+            zone["longitud_cauce_m"] = zone.get("longitud_cauce_m", 0.0) + length
     return zones
+
+
+def _distance_m(a: list[float], b: list[float]) -> float:
+    """Metros entre dos puntos [lon, lat]; basta la aproximación plana a esta escala."""
+    meters_per_degree = 111_195
+    dx = (b[0] - a[0]) * math.cos(math.radians((a[1] + b[1]) / 2))
+    return math.hypot(dx, b[1] - a[1]) * meters_per_degree
 
 
 def _read_csv_dicts(path: Path) -> list[dict[str, str]]:

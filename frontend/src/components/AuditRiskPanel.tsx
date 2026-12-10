@@ -6,7 +6,6 @@ import {
   BrainCircuit,
   CloudRain,
   Layers,
-  MapPinned,
   RefreshCw,
   Send,
   ShieldAlert,
@@ -15,6 +14,7 @@ import {
 import type {
   AiCraftAlertResponse,
   AiRiskBriefResponse,
+  AutoDispatchSummary,
   DataQualityReport,
   HazardFeatureCollection,
   NotificationRecord,
@@ -26,17 +26,20 @@ import {
   checkAllServicesHealth,
   fetchDataQuality,
   fetchRainfallWarning,
-  fetchRiskPointsGeoJson,
   fetchRiskSummary,
   requestAiCraftAlert,
   requestAiRiskBrief,
   sendNotification,
+  triggerAutoDispatch,
 } from '../services/api';
-import { getHazardLabel, HAZARD_COLORS } from '../utils/hazardStyles';
+import type { PreventionPlan } from '../types/plan';
+import { getHazardLabel } from '../utils/hazardStyles';
+import { getIncidentEmoji } from '../utils/incidents';
 
 interface AuditRiskPanelProps {
   geoJson: HazardFeatureCollection | null;
-  onMergeRiskPoints: (points: HazardFeatureCollection) => void;
+  plan: PreventionPlan | null;
+  onSelectZone: (idZona: string) => void;
 }
 
 function pct(part: number, total: number): string {
@@ -44,30 +47,29 @@ function pct(part: number, total: number): string {
   return `${((part / total) * 100).toFixed(1)}%`;
 }
 
-function getHazardColor(tipo: string): string {
-  if (tipo === 'inundacion') return HAZARD_COLORS.inundacion.fillAlta;
-  if (tipo === 'deslizamiento') return HAZARD_COLORS.deslizamiento.fillAlta;
-  if (tipo === 'incendio_forestal') return HAZARD_COLORS.incendio_forestal.fillAlta;
-  return '#64748b';
-}
-
-export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelProps) {
+export function AuditRiskPanel({ geoJson, plan, onSelectZone }: AuditRiskPanelProps) {
   const [health, setHealth] = useState<ServiceHealth[]>([]);
   const [quality, setQuality] = useState<DataQualityReport | null>(null);
   const [riskSummary, setRiskSummary] = useState<RiskSummary | null>(null);
   const [rainfall, setRainfall] = useState<RainfallWarning | null>(null);
   const [loading, setLoading] = useState(false);
+  const [dataError, setDataError] = useState<string | null>(null);
 
   // AI & Notifications interactive state
   const [selectedZoneId, setSelectedZoneId] = useState('ZI-01');
   const [audience, setAudience] = useState('adultos mayores y familias con menores de 5 años');
   const [channel, setChannel] = useState<'whatsapp' | 'sms' | 'email'>('whatsapp');
-  const [recipient, setRecipient] = useState('+573001112233');
+  const [recipient, setRecipient] = useState('+570000000000');
   const [aiBrief, setAiBrief] = useState<AiRiskBriefResponse | null>(null);
   const [craftedAlert, setCraftedAlert] = useState<AiCraftAlertResponse | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [notifyBusy, setNotifyBusy] = useState(false);
+  const [notifyError, setNotifyError] = useState<string | null>(null);
   const [dispatchLog, setDispatchLog] = useState<NotificationRecord[]>([]);
-  const [pointsLoadedSource, setPointsLoadedSource] = useState<string | null>(null);
+  const [autoDispatchBusy, setAutoDispatchBusy] = useState(false);
+  const [autoDispatchResult, setAutoDispatchResult] = useState<AutoDispatchSummary | null>(null);
+  const [autoDispatchError, setAutoDispatchError] = useState<string | null>(null);
 
   const uniqueZones = Array.from(
     new Map(
@@ -87,17 +89,33 @@ export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelPro
 
   const loadAll = useCallback(async () => {
     setLoading(true);
+    setDataError(null);
     try {
-      const [h, q, r, rain] = await Promise.all([
+      const [h, qRes, rRes, rainRes] = await Promise.all([
         checkAllServicesHealth(),
-        fetchDataQuality(),
-        fetchRiskSummary(),
-        fetchRainfallWarning(),
+        fetchDataQuality().then(
+          (value) => ({ ok: true as const, value }),
+          () => ({ ok: false as const })
+        ),
+        fetchRiskSummary().then(
+          (value) => ({ ok: true as const, value }),
+          () => ({ ok: false as const })
+        ),
+        fetchRainfallWarning().then(
+          (value) => ({ ok: true as const, value }),
+          () => ({ ok: false as const })
+        ),
       ]);
       setHealth(h);
-      setQuality(q);
-      setRiskSummary(r);
-      setRainfall(rain);
+      setQuality(qRes.ok ? qRes.value : null);
+      setRiskSummary(rRes.ok ? rRes.value : null);
+      setRainfall(rainRes.ok ? rainRes.value : null);
+
+      if (!qRes.ok || !rRes.ok || !rainRes.ok) {
+        setDataError(
+          'No se pudo obtener la información del servidor. Verifica que el backend esté en ejecución e intenta recargar.'
+        );
+      }
     } finally {
       setLoading(false);
     }
@@ -107,14 +125,6 @@ export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelPro
     void loadAll();
   }, [loadAll]);
 
-  const handleLoadRiskPoints = async () => {
-    const result = await fetchRiskPointsGeoJson();
-    onMergeRiskPoints(result.data);
-    setPointsLoadedSource(
-      `${result.data.features.length} inmuebles (${result.source === 'live' ? 'API en vivo' : 'vista previa'})`
-    );
-  };
-
   const handleGenerateBrief = async () => {
     const zone = uniqueZones.find((z) => z.id_zona === selectedZoneId) ?? {
       id_zona: selectedZoneId,
@@ -122,10 +132,19 @@ export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelPro
       tipo_amenaza: 'inundacion',
       nivel_amenaza: 'alta',
     };
+    const zonePlan = plan?.zonas.find((z) => z.id_zona === zone.id_zona);
     setAiBusy(true);
+    setAiError(null);
     try {
       const [brief, alert] = await Promise.all([
-        requestAiRiskBrief(zone),
+        requestAiRiskBrief({
+          id_zona: zone.id_zona,
+          nombre_zona: zone.nombre_zona,
+          tipo_amenaza: zone.tipo_amenaza,
+          nivel_riesgo: zonePlan?.nivel_zona ?? 'alto',
+          inmuebles: zonePlan?.inmuebles ?? 0,
+          personas: zonePlan?.personas ?? 0,
+        }),
         requestAiCraftAlert({
           id_zona: zone.id_zona,
           nombre_zona: zone.nombre_zona,
@@ -136,6 +155,12 @@ export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelPro
       ]);
       setAiBrief(brief);
       setCraftedAlert(alert);
+    } catch {
+      setAiBrief(null);
+      setCraftedAlert(null);
+      setAiError(
+        'No se pudo obtener la alerta del servicio de IA (QVAC Psy). Verifica que el backend esté encendido.'
+      );
     } finally {
       setAiBusy(false);
     }
@@ -145,15 +170,46 @@ export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelPro
     const message =
       craftedAlert?.message ||
       `[GeoWarn] Alerta preventiva en zona ${selectedZoneId}. Siga las recomendaciones de Gestión del Riesgo.`;
-    const res = await sendNotification({
-      channel,
-      recipient,
-      severity: 'alta',
-      message,
-      subject: `GeoWarn Alerta Preventiva · ${selectedZoneId}`,
-      metadata: { id_zona: selectedZoneId },
-    });
-    setDispatchLog((prev) => [res.record, ...prev].slice(0, 6));
+    setNotifyBusy(true);
+    setNotifyError(null);
+    try {
+      const res = await sendNotification({
+        channel,
+        recipient,
+        severity: 'alta',
+        message,
+        subject: `GeoWarn Alerta Preventiva · ${selectedZoneId}`,
+        metadata: { id_zona: selectedZoneId },
+      });
+      setDispatchLog((prev) => [res.record, ...prev].slice(0, 6));
+    } catch {
+      setNotifyError(
+        'No se pudo despachar la alerta. Verifica que el servicio de notificaciones esté encendido.'
+      );
+    } finally {
+      setNotifyBusy(false);
+    }
+  };
+
+  const handleAutoDispatch = async (mode: 'zone' | 'rainfall') => {
+    setAutoDispatchBusy(true);
+    setAutoDispatchError(null);
+    try {
+      // Por lluvia, el servicio redacta el mensaje según la amenaza de cada zona.
+      const summary = await triggerAutoDispatch({
+        ...(mode === 'zone' ? { zone_id: selectedZoneId, message: craftedAlert?.message } : {}),
+        severity: 'alta',
+        limit: 25,
+      });
+      setAutoDispatchResult(summary);
+    } catch {
+      setAutoDispatchResult(null);
+      setAutoDispatchError(
+        'No se pudieron enviar los avisos. Verifica que el servicio de notificaciones esté encendido.'
+      );
+    } finally {
+      setAutoDispatchBusy(false);
+    }
   };
 
   const totalProps = riskSummary?.total_properties ?? 0;
@@ -161,6 +217,29 @@ export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelPro
 
   return (
     <div className="audit-pane">
+      {dataError && (
+        <section className="audit-card error-card" role="alert">
+          <div className="card-header">
+            <div className="card-title">
+              <AlertTriangle size={15} />
+              <span>Sin conexión con el servidor</span>
+            </div>
+          </div>
+          <p className="error-card-text">{dataError}</p>
+          <div className="button-row">
+            <button
+              type="button"
+              className="btn-sm btn-primary"
+              onClick={loadAll}
+              disabled={loading}
+            >
+              <RefreshCw size={13} className={loading ? 'spin' : ''} />
+              <span>{loading ? 'Recargando…' : 'Recargar'}</span>
+            </button>
+          </div>
+        </section>
+      )}
+
       {/* 1. Métricas de Prioridades de Inmuebles */}
       {riskSummary && dist && (
         <section className="audit-card">
@@ -170,10 +249,6 @@ export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelPro
               <span>Prioridades de Inmuebles</span>
             </div>
             <div className="header-actions">
-              <button type="button" className="btn-xs btn-primary" onClick={handleLoadRiskPoints}>
-                <MapPinned size={12} />
-                <span>Ver en mapa</span>
-              </button>
               <button type="button" className="btn-xs" onClick={loadAll} disabled={loading}>
                 <RefreshCw size={12} className={loading ? 'spin' : ''} />
               </button>
@@ -198,10 +273,6 @@ export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelPro
               <span className="kpi-pill-lbl">Índice prom.</span>
             </div>
           </div>
-
-          {pointsLoadedSource && (
-            <div className="inline-notice">Cargados {pointsLoadedSource} en el mapa.</div>
-          )}
 
           {/* 4 niveles de prioridad */}
           <div className="priority-grid">
@@ -276,20 +347,17 @@ export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelPro
               <Layers size={15} />
               <span>Inmuebles por Tipo de Riesgo</span>
             </div>
-            <span className={`source-tag tag-${riskSummary.source}`}>
-              {riskSummary.source === 'live' ? 'Live :8001' : 'Sample Preview'}
-            </span>
+            <span className="source-tag tag-live">En vivo</span>
           </div>
 
           <div className="hazard-breakdown-list">
             {riskSummary.by_hazard_type.map((item) => {
-              const color = getHazardColor(item.tipo_amenaza);
               const hd = item.distribucion_riesgo;
               return (
                 <div key={item.tipo_amenaza} className="hazard-breakdown-item">
                   <div className="hazard-breakdown-head">
                     <div className="hazard-breakdown-title">
-                      <span className="hazard-dot" style={{ backgroundColor: color }} />
+                      <span aria-hidden="true">{getIncidentEmoji(item.tipo_amenaza)}</span>
                       <span>{getHazardLabel(item.tipo_amenaza)}</span>
                     </div>
                     <div className="hazard-breakdown-count">
@@ -388,9 +456,7 @@ export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelPro
               <CloudRain size={15} />
               <span>Estaciones de Lluvia (Alerta Temprana)</span>
             </div>
-            <span className={`source-tag tag-${rainfall.source}`}>
-              {rainfall.source === 'live' ? 'Live :8001' : 'Sample Preview'}
-            </span>
+            <span className="source-tag tag-live">En vivo</span>
           </div>
           <div className="rainfall-list">
             {rainfall.stations.map((st) => (
@@ -421,9 +487,7 @@ export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelPro
               <ShieldAlert size={15} />
               <span>Auditoría de Calidad de Datos (PySpark ETL)</span>
             </div>
-            <span className={`source-tag tag-${quality.source}`}>
-              {quality.source === 'live' ? 'Live :8001' : 'Sample Preview'}
-            </span>
+            <span className="source-tag tag-live">En vivo</span>
           </div>
           <div className="stat-grid">
             <div className="stat-box">
@@ -451,7 +515,7 @@ export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelPro
             </div>
             <div className="stat-box danger">
               <div className="stat-val">{quality.anomalies.new_builds_2026}</div>
-              <div className="stat-lbl">Obras 2026 sin visita</div>
+              <div className="stat-lbl">Casas nuevas de 2026</div>
             </div>
           </div>
         </section>
@@ -472,7 +536,10 @@ export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelPro
             <span>Zona de amenaza objetivo</span>
             <select
               value={selectedZoneId}
-              onChange={(e) => setSelectedZoneId(e.target.value)}
+              onChange={(e) => {
+                setSelectedZoneId(e.target.value);
+                onSelectZone(e.target.value);
+              }}
             >
               {uniqueZones.length > 0 ? (
                 uniqueZones.map((z) => (
@@ -528,11 +595,47 @@ export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelPro
             <BrainCircuit size={13} />
             <span>{aiBusy ? 'Generando…' : 'Generar Alerta QVAC Psy'}</span>
           </button>
-          <button type="button" className="btn-sm" onClick={handleSendAlert}>
+          <button
+            type="button"
+            className="btn-sm"
+            onClick={handleSendAlert}
+            disabled={notifyBusy}
+          >
             <Send size={13} />
-            <span>Despachar Alerta</span>
+            <span>{notifyBusy ? 'Enviando…' : 'Despachar Alerta'}</span>
           </button>
         </div>
+
+        <div className="button-row">
+          <button type="button" className="btn-sm" onClick={() => handleAutoDispatch('zone')} disabled={autoDispatchBusy}>
+            <Bell size={13} />
+            <span>{autoDispatchBusy ? 'Enviando…' : `Avisar a hogares de ${selectedZoneId}`}</span>
+          </button>
+          <button type="button" className="btn-sm" onClick={() => handleAutoDispatch('rainfall')} disabled={autoDispatchBusy}>
+            <CloudRain size={13} />
+            <span>Avisar por lluvia</span>
+          </button>
+        </div>
+
+        {aiError && <div className="inline-error">{aiError}</div>}
+        {notifyError && <div className="inline-error">{notifyError}</div>}
+        {autoDispatchError && <div className="inline-error">{autoDispatchError}</div>}
+
+        {autoDispatchResult && (
+          <div className="inline-notice" role="status">
+            <strong>{autoDispatchResult.smtp_live ? 'Avisos enviados a la bandeja de prueba' : 'Envío simulado'}</strong>
+            <div>Zonas: {autoDispatchResult.zones.join(', ') || 'ninguna en alerta'}</div>
+            <div>
+              Se revisaron {autoDispatchResult.processed} de {autoDispatchResult.total_households_in_scope} hogares,
+              empezando por los de mayor riesgo: {autoDispatchResult.sent} avisados,{' '}
+              {autoDispatchResult.skipped_habeas_data} sin permiso para avisarles,{' '}
+              {autoDispatchResult.escalated_field_visit} que prefieren visita y {autoDispatchResult.failed} con error.
+            </div>
+            {autoDispatchResult.smtp_live && (
+              <a href={autoDispatchResult.mailpit_ui_url} target="_blank" rel="noreferrer">Abrir la bandeja de prueba</a>
+            )}
+          </div>
+        )}
 
         {aiBrief && (
           <div className="ai-result">

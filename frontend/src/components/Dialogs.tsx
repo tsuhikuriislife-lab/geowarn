@@ -1,0 +1,157 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Crosshair, Layers, Map as MapIcon, MapPinPlus, RotateCcw, X } from 'lucide-react';
+import type { Role } from '../types/plan';
+import { getHouseImage } from '../utils/houseIcon';
+import { RISK_LABELS, RISK_LEVELS, type RiskLevel } from '../utils/riskLevels';
+
+function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (!ref.current?.open) ref.current?.showModal();
+  }, []);
+  return (
+    <dialog ref={ref} className="modal" aria-label={title} onClose={onClose}>
+      <div className="modal-head">
+        <h2>{title}</h2>
+        <button type="button" className="btn-icon" aria-label="Cerrar" onClick={onClose}><X size={16} /></button>
+      </div>
+      {children}
+    </dialog>
+  );
+}
+
+interface LoginDialogProps {
+  onLogin: (key: string) => Promise<string | null>;
+  onClose: () => void;
+}
+
+/** `onLogin` devuelve un mensaje de error, o null si la clave es válida. */
+export function LoginDialog({ onLogin, onClose }: LoginDialogProps) {
+  const [key, setKey] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  return (
+    <Modal title="Entrar" onClose={onClose}>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          setError((await onLogin(key.trim())) ?? '');
+          setBusy(false);
+        }}
+      >
+        <p>Solo para funcionarios y equipo de campo. La vista pública no necesita clave.</p>
+        <div className="search-form">
+          <input type="password" autoFocus aria-label="Clave de acceso" placeholder="Clave de acceso" autoComplete="current-password" value={key} onChange={(e) => setKey(e.target.value)} />
+          <button type="submit" className="btn-sm btn-primary" disabled={busy || !key.trim()}>{busy ? 'Comprobando…' : 'Entrar'}</button>
+        </div>
+        {error && <p className="form-message" role="alert">{error}</p>}
+      </form>
+    </Modal>
+  );
+}
+
+type Step = [emoji: string, title: string, text: string, guide?: 'botones' | 'capas' | 'daltonismo'];
+
+const COLORS_STEP: Step = ['🎨', 'Qué significan los colores', 'Rojo es crítico, naranja alto, amarillo medio y verde bajo. Si te cuesta distinguirlos, mira la guía para daltonismo al final de este tutorial.'];
+const BUTTONS_STEP: Step = ['🧭', 'Los botones del mapa', 'Están arriba, en la esquina derecha del mapa.', 'botones'];
+const LAYERS_STEP: Step = ['🗂️', 'Elige qué ver con «Capas»', 'Quita la marca de lo que no necesites. Nada se borra: al marcarlo de nuevo, vuelve.', 'capas'];
+const PANEL_STEP: Step = ['↔️', 'Muestra u oculta el panel', 'La flecha en el borde derecho del mapa pliega el panel, para ver el mapa más grande. Púlsala otra vez y vuelve.'];
+const VISION_STEP: Step = ['👁️', 'Guía para daltonismo', 'Pulsa el ojo de arriba y elige letras o figuras. Acércate al mapa para verlas bien.', 'daltonismo'];
+
+const STEPS: Record<Role, Step[]> = {
+  publico: [
+    ['🗺️', 'Mira tu zona', 'El mapa muestra las zonas con riesgo. Acércate con la rueda del ratón o los botones + y −, y pulsa una zona para saber más.'],
+    ['🏠', 'Consulta tu casa', 'En la pestaña «Mi casa» escribe tu código. Verás tu nivel de riesgo y qué hacer.'],
+    ['🛡️', 'Conoce el plan', 'En «Plan» verás qué zonas se atienden primero y por qué. No mostramos datos de las familias.'],
+  ],
+  campo: [
+    ['📋', 'Empieza por tu lista', 'En «Visitas» están las casas por visitar, de la más a la menos urgente, con el motivo.'],
+    ['📍', 'Ubica la casa', 'Pulsa una casa de la lista, o escribe su código en el buscador de arriba, y el mapa te lleva a ella.'],
+    ['🔎', 'Filtra tu recorrido', 'Elige tu barrio o localidad: el mapa te lleva allí y muestra solo esas casas.'],
+  ],
+  funcionario: [
+    ['🗺️', 'Ubica lo urgente', 'Las zonas y casas críticas emiten ondas rojas. Pulsa una casa para ver su puntaje y qué lo sube.'],
+    ['🛡️', 'Revisa el plan', 'En «Plan» está el orden de las zonas, la medida de cada una y cuánto bajaría el riesgo.'],
+    ['📋', 'Encuentra casas', 'En «Casas» filtra por barrio, zona o medida. También puedes buscar por código arriba.'],
+    ['📊', 'Datos y alertas', 'En «Datos» están los indicadores, la lluvia y el envío de alertas de prueba.'],
+  ],
+};
+
+const FIGURES: Record<RiskLevel, string> = {
+  critico: 'Líneas',
+  alto: 'Triángulo',
+  medio: 'Círculo',
+  bajo: 'Cuadrado',
+};
+
+function ButtonsGuide({ role }: { role: Role }) {
+  return (
+    <ul className="guide-list">
+      <li><MapIcon size={18} /><span><b>Tipo de mapa:</b> claro, oscuro, calles, satélite o relieve. Con el oscuro, toda la app se oscurece.</span></li>
+      {role === 'funcionario' && <li><MapPinPlus size={18} /><span><b>Añadir punto:</b> púlsalo y luego pulsa el mapa para marcar un lugar.</span></li>}
+      <li><Crosshair size={18} /><span><b>Ver todo:</b> aleja el mapa hasta que se ven todas las zonas.</span></li>
+      <li><RotateCcw size={18} /><span><b>Recargar:</b> vuelve a cargar las zonas{role === 'funcionario' ? ' y borra los puntos que añadiste' : ''}.</span></li>
+      <li><Layers size={18} /><span><b>Capas:</b> elige qué se ve en el mapa{role === 'publico' ? '' : ' y el tamaño de las casas'}. Lo explicamos en el siguiente paso.</span></li>
+    </ul>
+  );
+}
+
+function LayersGuide({ role }: { role: Role }) {
+  const houses = role !== 'publico';
+  return (
+    <ul className="guide-list">
+      <li><span aria-hidden="true">💧</span><span><b>Inundación, deslizamiento e incendio:</b> muestran u ocultan las zonas con esa amenaza{houses ? ' y sus casas' : ''}.</span></li>
+      <li><span aria-hidden="true">〰️</span><span><b>Cauces:</b> las líneas azules por donde corre el agua. Ayudan a ver por qué una zona se inunda.</span></li>
+      {houses && (
+        <>
+          <li><span aria-hidden="true">🏠</span><span><b>Inmuebles:</b> muestra u oculta todas las casas. Sin ellas se ven mejor las zonas.</span></li>
+          <li><span aria-hidden="true">🚦</span><span><b>Crítica, alta, media y baja:</b> eligen qué casas ver según su riesgo. Por ejemplo, deja solo «Crítica» para ver las más urgentes.</span></li>
+          <li><span aria-hidden="true">🔍</span><span><b>Tamaño de las casas:</b> hazlas más grandes si te cuesta verlas.</span></li>
+        </>
+      )}
+    </ul>
+  );
+}
+
+function VisionGuide({ dark }: { dark: boolean }) {
+  return (
+    <table className="vision-guide">
+      <thead><tr><th>Riesgo</th><th>Letras</th><th>Figuras</th></tr></thead>
+      <tbody>
+        {RISK_LEVELS.map((level) => (
+          <tr key={level}>
+            <th>{RISK_LABELS[level]}</th>
+            <td><img src={getHouseImage(level, 'letras', dark)} alt="" width={36} height={36} />{RISK_LABELS[level][0]}</td>
+            <td><img src={getHouseImage(level, 'figuras', dark)} alt="" width={36} height={36} />{FIGURES[level]}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function Tutorial({ role, dark, onClose }: { role: Role; dark: boolean; onClose: () => void }) {
+  const [first, ...rest] = STEPS[role];
+  const steps = [first, COLORS_STEP, PANEL_STEP, ...rest, BUTTONS_STEP, LAYERS_STEP, VISION_STEP];
+  const [index, setIndex] = useState(0);
+  const [emoji, title, text, guide] = steps[index];
+  const last = index === steps.length - 1;
+  return (
+    <Modal title="Cómo usar GeoWarn" onClose={onClose}>
+      <div className="tutorial-step" aria-live="polite">
+        <span aria-hidden="true">{emoji}</span>
+        <h3>{title}</h3>
+        <p>{text}</p>
+        {guide === 'botones' && <ButtonsGuide role={role} />}
+        {guide === 'capas' && <LayersGuide role={role} />}
+        {guide === 'daltonismo' && <VisionGuide dark={dark} />}
+      </div>
+      <div className="tutorial-nav">
+        <button type="button" className="btn-sm" disabled={index === 0} onClick={() => setIndex(index - 1)}>Atrás</button>
+        <small>Paso {index + 1} de {steps.length}</small>
+        <button type="button" className="btn-sm btn-primary" onClick={() => (last ? onClose() : setIndex(index + 1))}>{last ? 'Listo' : 'Siguiente'}</button>
+      </div>
+    </Modal>
+  );
+}

@@ -14,13 +14,11 @@ export interface HazardProperties {
   umbral_lluvia_mm_h?: number | null;
   nivel_amenaza?: HazardLevel | string;
   elemento?: ElementType;
-  // Optional enriched risk-point fields from data-processing service
+  // Optional enriched risk-point fields from data-processing service (non-sensitive only)
   id_inmueble?: string;
   barrio?: string;
   risk_score?: number;
   risk_level?: string;
-  num_personas?: number;
-  grupo_sisben?: string;
   [key: string]: unknown;
 }
 
@@ -69,7 +67,7 @@ export interface ServiceHealth {
 }
 
 export interface DataQualityReport {
-  source: 'live' | 'fallback';
+  source: 'live';
   total_properties_raw: number;
   total_properties_cleaned: number;
   anomalies: {
@@ -98,7 +96,7 @@ export interface HazardTypeBreakdown {
 }
 
 export interface RiskSummary {
-  source: 'live' | 'fallback';
+  source: 'live';
   total_properties: number;
   total_households: number;
   total_people: number;
@@ -125,8 +123,16 @@ export interface RiskSummary {
   }>;
 }
 
+/** Hora de más lluvia de una zona que superó su umbral. */
+export interface RainAlertZone {
+  id_zona: string;
+  lluvia_mm: number;
+  umbral_mm_h: number;
+  fecha_hora: string;
+}
+
 export interface RainfallWarning {
-  source: 'live' | 'fallback';
+  source: 'live';
   stations: Array<{
     id_estacion: string;
     nombre: string;
@@ -134,18 +140,19 @@ export interface RainfallWarning {
     umbral_alerta_mm_h: number;
     estado: 'normal' | 'vigilancia' | 'alerta';
     zonas_cubiertas: string;
+    zonas_en_alerta: RainAlertZone[];
   }>;
 }
 
 export interface AiRiskBriefResponse {
-  source: 'live' | 'fallback';
+  source: 'live';
   model: string;
   summary: string;
   recommendations: string[];
 }
 
 export interface AiCraftAlertResponse {
-  source: 'live' | 'fallback';
+  source: 'live';
   model: string;
   channel: string;
   audience: string;
@@ -161,4 +168,19 @@ export interface NotificationRecord {
   dry_run: boolean;
   timestamp: string;
   message_preview: string;
+}
+
+export interface AutoDispatchSummary {
+  broadcast_id: string;
+  mode: 'zone' | 'rainfall_auto';
+  zones: string[];
+  severity: string;
+  smtp_live: boolean;
+  mailpit_ui_url: string;
+  total_households_in_scope: number;
+  processed: number;
+  sent: number;
+  skipped_habeas_data: number;
+  escalated_field_visit: number;
+  failed: number;
 }

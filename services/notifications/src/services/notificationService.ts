@@ -4,6 +4,8 @@ import type { ProviderRegistry } from "../providers/index.js";
 import type { AuditLogStore } from "../store/auditLog.js";
 import { renderAlertContent } from "../templates.js";
 import type {
+  AutoDispatchInput,
+  AutoDispatchSummary,
   BroadcastInput,
   BroadcastRecipientResult,
   BroadcastSummary,
@@ -14,6 +16,7 @@ import type {
   SendNotificationInput,
 } from "../types.js";
 import { isValidRecipientForChannel, resolveHouseholdChannel } from "../validation.js";
+import { loadSampleHouseholdsForZones } from "./sampleDataset.js";
 
 export class NotificationService {
   private readonly config: AppConfig;
@@ -123,11 +126,8 @@ export class NotificationService {
       const resolution = resolveHouseholdChannel(rawChannel);
 
       // 1. Habeas Data consent check (`acepta_notificaciones` in hogares.csv)
-      const consentDenied = item.acepta_notificaciones === false;
-      const allowConsentOverride =
-        input.override_consent_for_critical === true && input.severity === "critica";
-
-      if (consentDenied && !allowConsentOverride) {
+      // Sin autorización explícita no se envía (Ley 1581 de 2012)
+      if (item.acepta_notificaciones !== true) {
         skipped += 1;
         results.push({
           id_hogar: item.id_hogar,
@@ -241,5 +241,139 @@ export class NotificationService {
 
   getHistory(query: HistoryQuery = {}) {
     return this.auditLog.query(query);
+  }
+
+  /** Posición de cada inmueble en la priorización del plan (1 = atender primero). */
+  private async fetchRiskOrder(accessKey: string): Promise<Map<string, number>> {
+    const response = await fetch(`${this.config.dataApiUrl}/api/v1/prevention-plan/properties`, {
+      headers: { "X-GeoWarn-Key": accessKey },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) {
+      throw new Error(`No se pudo consultar la priorización (HTTP ${response.status})`);
+    }
+    const body = (await response.json()) as {
+      features: Array<{ properties: { id_inmueble: string; posicion: number } }>;
+    };
+    return new Map(body.features.map((f) => [f.properties.id_inmueble, f.properties.posicion]));
+  }
+
+  async autoDispatch(input: AutoDispatchInput, accessKey = ""): Promise<AutoDispatchSummary> {
+    const broadcastId = `auto-${crypto.randomUUID()}`;
+    const mode: "zone" | "rainfall_auto" = input.zone_id ? "zone" : "rainfall_auto";
+    let zones: string[] = [];
+
+    if (input.zone_id) {
+      zones = [input.zone_id.trim().toUpperCase()];
+    } else {
+      const response = await fetch(`${this.config.dataApiUrl}/api/v1/early-warning/rainfall`, {
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) {
+        throw new Error(`No se pudo consultar estaciones de lluvia (HTTP ${response.status})`);
+      }
+      const payload = (await response.json()) as {
+        stations?: Array<{ zonas_en_alerta?: Array<{ id_zona: string }> }>;
+      };
+      const zoneSet = new Set<string>();
+      for (const st of payload.stations ?? []) {
+        for (const z of st.zonas_en_alerta ?? []) zoneSet.add(z.id_zona);
+      }
+      zones = Array.from(zoneSet);
+    }
+
+    const smtpLive = !this.config.dryRun || this.config.smtp.alwaysSend;
+
+    if (zones.length === 0) {
+      return {
+        broadcast_id: broadcastId,
+        mode,
+        zones: [],
+        severity: input.severity,
+        smtp_live: smtpLive,
+        mailpit_ui_url: this.config.mailpitUiUrl,
+        total_households_in_scope: 0,
+        processed: 0,
+        sent: 0,
+        skipped_habeas_data: 0,
+        escalated_field_visit: 0,
+        failed: 0,
+      };
+    }
+
+    const allHouseholds = await loadSampleHouseholdsForZones(this.config.samplesDir, zones);
+    const riskOrder = await this.fetchRiskOrder(accessKey);
+    const position = (h: { id_inmueble: string }) => riskOrder.get(h.id_inmueble) ?? Infinity;
+    allHouseholds.sort((a, b) => {
+      const pa = position(a);
+      const pb = position(b);
+      return pa === pb ? 0 : pa - pb;
+    });
+    const batch = allHouseholds.slice(0, input.limit);
+
+    let sent = 0;
+    let skippedHabeasData = 0;
+    let escalatedFieldVisit = 0;
+    let failed = 0;
+
+    for (const hogar of batch) {
+      if (!hogar.acepta_notificaciones) {
+        skippedHabeasData += 1;
+        continue;
+      }
+
+      const resolution = resolveHouseholdChannel(hogar.canal_contacto_preferido);
+      if (resolution.requiresFieldVisit) {
+        escalatedFieldVisit += 1;
+        continue;
+      }
+
+      // Por lluvia hay varias zonas: cada hogar recibe el texto de su propia amenaza.
+      const own: Partial<AutoDispatchInput> = mode === "zone" ? input : {};
+      const hazardLabel = own.hazard_type || hogar.tipo_amenaza || "amenaza";
+      const subject =
+        own.subject ||
+        `[GeoWarn ${input.severity.toUpperCase()}] Alerta preventiva · Zona ${hogar.id_zona}`;
+      const baseMessage =
+        own.message ||
+        `Aviso preventivo GeoWarn para la zona ${hogar.id_zona} (${hazardLabel.replaceAll("_", " ")}). Mantén la calma, ten listos tus documentos y medicamentos esenciales, y sigue las indicaciones de Gestión del Riesgo.`;
+      const fullMessage = `${baseMessage}\n\n---\nHogar: ${hogar.id_hogar} | Zona: ${hogar.id_zona} | Canal preferido: ${hogar.canal_contacto_preferido} (mensaje de demostración)`;
+
+      const record = await this.sendSingle({
+        channel: "email",
+        recipient: hogar.mock_email,
+        subject,
+        message: fullMessage,
+        severity: input.severity,
+        metadata: {
+          id_hogar: hogar.id_hogar,
+          id_zona: hogar.id_zona,
+          tipo_amenaza: hazardLabel,
+          original_channel: hogar.canal_contacto_preferido,
+          broadcast_id: broadcastId,
+        },
+      });
+
+      if (record.status === "sent" || record.status === "simulated") {
+        sent += 1;
+      } else {
+        failed += 1;
+      }
+    }
+
+    return {
+      broadcast_id: broadcastId,
+      mode,
+      zones,
+      severity: input.severity,
+      smtp_live: smtpLive,
+      mailpit_ui_url: this.config.mailpitUiUrl,
+      total_households_in_scope: allHouseholds.length,
+      processed: batch.length,
+      sent,
+      skipped_habeas_data: skippedHabeasData,
+      escalated_field_visit: escalatedFieldVisit,
+      failed,
+    };
   }
 }

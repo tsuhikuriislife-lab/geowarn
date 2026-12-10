@@ -5,7 +5,7 @@ Este documento define las convenciones compartidas y los contratos REST de los m
 ## 1. Convenciones Generales
 
 - **Protocolo y Formato:** HTTP/1.1 JSON (`Content-Type: application/json; charset=utf-8`), salvo respuestas GeoJSON (`application/geo+json` o `application/json`).
-- **CORS:** Todos los microservicios habilitan CORS para `CORS_ORIGINS` (por defecto `http://localhost:3000`).
+- **CORS:** Todos los microservicios habilitan CORS para `CORS_ORIGINS` (por defecto `http://localhost:3000` y `http://127.0.0.1:3000`).
 - **Versionado:** Rutas de negocio bajo prefijo `/api/v1/...`.
 - **Health Check Obligatorio:** Todos los servicios exponen `GET /health` retornando HTTP `200 OK` cuando están operativos.
 
@@ -43,6 +43,34 @@ Verifica disponibilidad del servicio y estado del motor de procesamiento (PySpar
   "samples_dir": "/data/samples"
 }
 ```
+
+### Acceso por rol (clave)
+
+Las rutas con datos por inmueble exigen el encabezado `X-GeoWarn-Key` (Ley 1581 de 2012); sin una clave válida responden `401`. Las claves se definen en `GEOWARN_KEYS="funcionario:clave,campo:clave"`.
+
+| Ruta | Público | Campo | Funcionario |
+| :--- | :---: | :---: | :---: |
+| `GET /api/v1/prevention-plan` | Sí | Sí | Sí |
+| `GET /api/v1/public/property/{id}` | Sí | Sí | Sí |
+| `GET /api/v1/early-warning/rainfall` | Sí | Sí | Sí |
+| `GET /api/v1/audit/risk-summary` sin filtros | Sí | Sí | Sí |
+| `GET /api/v1/audit/risk-summary` con filtros | No | No | Sí |
+| `GET /api/v1/session` | No | Sí | Sí |
+| `GET /api/v1/prevention-plan/properties` | No | Sí, sin datos sociales | Sí |
+| `GET /api/v1/audit/data-quality` | No | No | Sí |
+| `GET /api/v1/geojson/risk-points` | No | No | Sí |
+
+### `GET /api/v1/session`
+Devuelve el rol de la clave: `{"rol": "funcionario"}` o `{"rol": "campo"}`.
+
+### `GET /api/v1/prevention-plan`
+Plan por zona, solo con totales: `supuestos`, `meta` (antes y después), `medidas` (`reubicar`, `mitigar`, `vigilar`, `comunicar`) y `zonas` ordenadas por prioridad, cada una con su medida principal y justificación.
+
+### `GET /api/v1/prevention-plan/properties`
+`FeatureCollection` con puntaje, posición, medida y motivo de cada inmueble. Solo el funcionario recibe la composición del hogar y el puntaje estimado después del plan.
+
+### `GET /api/v1/public/property/{id}`
+Acepta `INM-00483` o `483`. Devuelve solo zona, amenaza, `nivel_riesgo` y `que_hacer`; `404` si no existe.
 
 ### `GET /api/v1/audit/data-quality`
 Retorna el reporte de auditoría de calidad de datos tras ejecutar el pipeline de detección y limpieza sobre `inmuebles.csv` y tablas relacionadas.
@@ -141,11 +169,16 @@ Retorna el resumen pluviométrico a partir de `estaciones_lluvia.csv` y `lluvia_
       "zonas_cubiertas": ["ZI-01", "ZI-02"],
       "max_lluvia_mm_h": 34.2,
       "exceedances_count": 3,
-      "alert_status": "warning"
+      "alert_status": "warning",
+      "zonas_en_alerta": [
+        { "id_zona": "ZI-01", "lluvia_mm": 34.2, "umbral_mm_h": 25, "fecha_hora": "2026-09-16 14:00" }
+      ]
     }
   ]
 }
 ```
+
+`zonas_en_alerta` trae solo las zonas que superaron **su propio** umbral, con su hora de más lluvia.
 
 ---
 
@@ -271,6 +304,9 @@ Reporta los canales habilitados y el estado de `DRY_RUN`.
 }
 ```
 
+### Acceso
+Todas las rutas `/api/v1/notifications/*` exigen `X-GeoWarn-Key` de **funcionario**. El servicio la comprueba con `GET /api/v1/session` del servicio de datos: `401` sin clave válida, `403` para otro rol y `503` si no se puede comprobar.
+
 ### `POST /api/v1/notifications/send`
 Envía una notificación individual por `email`, `sms` o `whatsapp` y registra el resultado para auditoría.
 
@@ -350,6 +386,13 @@ Despacha una alerta masiva multicanal a una lista de hogares/destinatarios respe
   ]
 }
 ```
+
+### `POST /api/v1/notifications/auto-dispatch`
+Avisa a hogares de prueba, por zona (`zone_id`) o, sin ella, a las zonas cuya lluvia superó su umbral.
+
+**Request Body:** `{ "zone_id": "ZI-01", "severity": "alta", "limit": 25 }`
+
+Empieza por las viviendas de mayor riesgo, omite siempre a quien no aceptó avisos y cuenta aparte a quien prefiere visita.
 
 ### `GET /api/v1/notifications/history`
 Retorna el historial auditable de notificaciones enviadas o simuladas.

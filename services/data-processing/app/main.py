@@ -2,17 +2,25 @@
 
 from __future__ import annotations
 
+import hmac
 import logging
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
 from app.cleaning import CleanedDataset, run_cleaning_pipeline
 from app.config import Settings, get_settings
+from app.prevention_plan import (
+    Rol,
+    build_prevention_plan,
+    build_property_geojson,
+    build_property_plan,
+    build_public_property,
+)
 from app.risk_analysis import (
     build_rainfall_summary,
     build_risk_points_geojson,
@@ -38,6 +46,8 @@ class PipelineState:
 
     dataset: CleanedDataset | None = None
     enriched_properties: list[dict[str, Any]] | None = None
+    property_plan: list[dict[str, Any]] | None = None
+    prevention_plan: dict[str, Any] | None = None
     risk_summary: RiskSummaryResponse | None = None
     rainfall_summary: RainfallEarlyWarningResponse | None = None
     load_error: str | None = None
@@ -56,6 +66,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             spark = spark_manager.get_session()
             dataset = run_cleaning_pipeline(cfg.samples_dir, spark=spark)
             enriched = enrich_properties_with_risk(dataset)
+            property_plan = build_property_plan(dataset, enriched)
+            state.property_plan = property_plan
+            state.prevention_plan = build_prevention_plan(dataset, property_plan)
             state.dataset = dataset
             state.enriched_properties = enriched
             state.risk_summary = build_risk_summary(dataset, enriched)
@@ -77,6 +90,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 ),
             )
         return state
+
+    def _role_for(key: str | None) -> Rol | None:
+        for role, expected in cfg.access_keys.items():
+            if key and hmac.compare_digest(key.encode(), expected.encode()):
+                return role  # type: ignore[return-value]
+        return None
+
+    def _require_role(
+        x_geowarn_key: str | None = Header(default=None),
+    ) -> Rol:
+        role = _role_for(x_geowarn_key)
+        if role is None:
+            raise HTTPException(status_code=401, detail="Se necesita una clave de acceso válida.")
+        return role
+
+    def _require_staff(role: Rol = Depends(_require_role)) -> Rol:
+        if role != "funcionario":
+            raise HTTPException(status_code=403, detail="Solo para funcionarios.")
+        return role
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -143,6 +175,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         "/api/v1/audit/data-quality",
         response_model=DataQualityAuditResponse,
         tags=["audit"],
+        dependencies=[Depends(_require_staff)],
     )
     def get_data_quality_audit() -> DataQualityAuditResponse:
         loaded = _require_loaded()
@@ -159,12 +192,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         nivel_riesgo: str | None = Query(default=None),
         id_zona: str | None = Query(default=None),
         barrio: str | None = Query(default=None),
+        x_geowarn_key: str | None = Header(default=None),
     ) -> RiskSummaryResponse:
         loaded = _require_loaded()
         assert loaded.dataset is not None and loaded.enriched_properties is not None
         if not any((tipo_amenaza, nivel_riesgo, id_zona, barrio)):
             assert loaded.risk_summary is not None
             return loaded.risk_summary
+        # Combinar filtros puede aislar una sola vivienda, así que exige clave.
+        if _role_for(x_geowarn_key) != "funcionario":
+            raise HTTPException(status_code=401, detail="Filtrar requiere clave de funcionario.")
         filtered = filter_enriched_properties(
             loaded.enriched_properties,
             tipo_amenaza=tipo_amenaza,
@@ -178,6 +215,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         "/api/v1/geojson/risk-points",
         response_model=RiskPointsGeoJsonResponse,
         tags=["geojson"],
+        dependencies=[Depends(_require_staff)],
     )
     def get_risk_points_geojson(
         tipo_amenaza: str | None = Query(
@@ -236,6 +274,31 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         loaded = _require_loaded()
         assert loaded.rainfall_summary is not None
         return loaded.rainfall_summary
+
+    @app.get("/api/v1/session", tags=["system"])
+    def get_session(role: Rol = Depends(_require_role)) -> dict[str, str]:
+        return {"rol": role}
+
+    @app.get("/api/v1/prevention-plan", tags=["prevention-plan"])
+    def get_prevention_plan() -> dict[str, Any]:
+        loaded = _require_loaded()
+        assert loaded.prevention_plan is not None
+        return loaded.prevention_plan
+
+    @app.get("/api/v1/prevention-plan/properties", tags=["prevention-plan"])
+    def get_prevention_plan_properties(role: Rol = Depends(_require_role)) -> dict[str, Any]:
+        loaded = _require_loaded()
+        assert loaded.property_plan is not None
+        return build_property_geojson(loaded.property_plan, role)
+
+    @app.get("/api/v1/public/property/{property_id}", tags=["public"])
+    def get_public_property(property_id: str) -> dict[str, Any]:
+        loaded = _require_loaded()
+        assert loaded.dataset is not None and loaded.property_plan is not None
+        found = build_public_property(loaded.dataset, loaded.property_plan, property_id)
+        if found is None:
+            raise HTTPException(status_code=404, detail="No encontramos ese inmueble.")
+        return found
 
     return app
 

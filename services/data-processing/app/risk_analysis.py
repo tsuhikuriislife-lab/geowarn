@@ -19,6 +19,7 @@ from app.schemas import (
     RiskWeights,
     SisbenRiskBreakdown,
     StationExceedanceSample,
+    ZoneRainAlert,
     VulnerablePopulationsContract,
     VulnerablePopulationTotals,
     ZoneRiskBreakdown,
@@ -673,6 +674,18 @@ def build_rainfall_summary(dataset: CleanedDataset) -> RainfallEarlyWarningRespo
                     )
 
         exceedances.sort(key=lambda e: e.lluvia_mm, reverse=True)
+        zone_alerts: dict[str, ZoneRainAlert] = {}
+        for e in exceedances:  # de mayor a menor lluvia: la primera de cada zona es su pico
+            for z in e.zonas_en_alerta:
+                zone_alerts.setdefault(
+                    z,
+                    ZoneRainAlert(
+                        id_zona=z,
+                        lluvia_mm=e.lluvia_mm,
+                        umbral_mm_h=zone_thresholds[z],
+                        fecha_hora=e.fecha_hora,
+                    ),
+                )
         hours_over = len(exceedances)
         if hours_over > 0:
             stations_with_exceedances += 1
@@ -709,6 +722,7 @@ def build_rainfall_summary(dataset: CleanedDataset) -> RainfallEarlyWarningRespo
                 alert_status=alert_status,
                 nivel_alerta=alert_level,
                 eventos_umbral_superado=exceedances[:10],
+                zonas_en_alerta=list(zone_alerts.values()),
             )
         )
 

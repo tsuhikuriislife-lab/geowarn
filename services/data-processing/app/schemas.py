@@ -186,6 +186,15 @@ class StationExceedanceSample(BaseModel):
     umbral_minimo_superado_mm_h: float
 
 
+class ZoneRainAlert(BaseModel):
+    """Hora de más lluvia de una zona que superó su umbral."""
+
+    id_zona: str
+    lluvia_mm: float
+    umbral_mm_h: float
+    fecha_hora: str
+
+
 class RainfallStationSummary(BaseModel):
     id_estacion: str
     nombre: str
@@ -204,6 +213,7 @@ class RainfallStationSummary(BaseModel):
     alert_status: Literal["normal", "warning", "critical"]
     nivel_alerta: Literal["rojo", "naranja", "amarillo", "verde"]
     eventos_umbral_superado: list[StationExceedanceSample]
+    zonas_en_alerta: list[ZoneRainAlert] = []
 
 
 class RainfallEarlyWarningResponse(BaseModel):

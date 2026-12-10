@@ -8,6 +8,8 @@ export interface AppConfig {
   logLevel: string;
   corsOrigins: string[];
   samplesDir: string;
+  dataApiUrl: string;
+  mailpitUiUrl: string;
   auditLogMaxEntries: number;
   smtp: {
     host: string;
@@ -16,6 +18,7 @@ export interface AppConfig {
     user: string;
     pass: string;
     from: string;
+    alwaysSend: boolean;
   };
   twilio: {
     accountSid: string;
@@ -43,6 +46,8 @@ function parseIntSafe(value: string | undefined, defaultValue: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : defaultValue;
 }
 
+const HOSTS_DE_PRUEBA = new Set(["mailpit", "localhost", "127.0.0.1", "::1"]);
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const cloudApiToken = env.WHATSAPP_CLOUD_API_TOKEN?.trim() ?? "";
   const phoneNumberId = env.WHATSAPP_PHONE_NUMBER_ID?.trim() ?? "";
@@ -53,10 +58,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     whatsappProvider = "meta";
   }
 
-  const corsOrigins = (env.CORS_ORIGINS ?? "http://localhost:3000")
+  const corsOrigins = (env.CORS_ORIGINS ?? "http://localhost:3000,http://127.0.0.1:3000")
     .split(",")
     .map((origin) => origin.trim())
     .filter(Boolean);
+
+  const smtpHost = env.SMTP_HOST?.trim() || "smtp.example.com";
 
   return {
     port: parseIntSafe(env.PORT, 8003),
@@ -64,14 +71,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     logLevel: (env.LOG_LEVEL ?? "INFO").toUpperCase(),
     corsOrigins,
     samplesDir: env.SAMPLES_DIR ?? "../../sample_datos_reto_prevencion (1)",
+    dataApiUrl: (env.DATA_API_URL ?? "http://localhost:8001").replace(/\/+$/, ""),
+    mailpitUiUrl: (env.MAILPIT_UI_URL ?? "http://localhost:8025").replace(/\/+$/, ""),
     auditLogMaxEntries: parseIntSafe(env.AUDIT_LOG_MAX_ENTRIES, 5000),
     smtp: {
-      host: env.SMTP_HOST?.trim() || "smtp.example.com",
+      host: smtpHost,
       port: parseIntSafe(env.SMTP_PORT, 587),
       secure: parseBool(env.SMTP_SECURE, false),
       user: env.SMTP_USER?.trim() ?? "",
       pass: env.SMTP_PASS?.trim() ?? "",
       from: env.SMTP_FROM?.trim() || "alerts@geowarn.local",
+      // Salta el modo de prueba solo hacia Mailpit o esta misma máquina, nunca hacia un correo real.
+      alwaysSend: parseBool(env.SMTP_ALWAYS_SEND, false) && HOSTS_DE_PRUEBA.has(smtpHost),
     },
     twilio: {
       accountSid: env.TWILIO_ACCOUNT_SID?.trim() ?? "",

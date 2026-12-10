@@ -1,5 +1,6 @@
 import type { PathOptions } from 'leaflet';
 import type { HazardFeature, LayerFilters } from '../types/geowarn';
+import { MAP_INK, RISK_COLORS, type RiskLevel } from './riskLevels';
 
 export const HAZARD_COLORS = {
   inundacion: {
@@ -23,12 +24,6 @@ export const HAZARD_COLORS = {
   cauce: {
     stroke: '#06b6d4',
   },
-  punto: {
-    high: '#ef4444',
-    medium: '#f59e0b',
-    low: '#10b981',
-    default: '#a855f7',
-  },
 } as const;
 
 export function getHazardLabel(tipo?: string, elemento?: string): string {
@@ -46,65 +41,36 @@ export function getHazardLabel(tipo?: string, elemento?: string): string {
   }
 }
 
-export function getFeatureStyle(feature: HazardFeature, isSelected = false): PathOptions {
+/** Las zonas toman el color de su nivel de riesgo; el polígono interior (amenaza alta) es más intenso. */
+export function getFeatureStyle(
+  feature: HazardFeature,
+  isSelected = false,
+  zoneLevel?: RiskLevel
+): PathOptions {
   const props = feature.properties ?? {};
   const elemento = props.elemento;
-  const tipo = String(props.tipo_amenaza ?? '');
   const nivel = String(props.nivel_amenaza ?? '').toLowerCase();
 
   if (elemento === 'cauce' || feature.geometry?.type === 'LineString' || feature.geometry?.type === 'MultiLineString') {
     return {
-      color: isSelected ? '#ffffff' : HAZARD_COLORS.cauce.stroke,
+      color: isSelected ? MAP_INK.selected : HAZARD_COLORS.cauce.stroke,
       weight: isSelected ? 5 : 3.5,
       opacity: 0.95,
       dashArray: elemento === 'cauce' ? '6 4' : undefined,
     };
   }
 
-  let color = '#64748b';
-  let fillColor = '#94a3b8';
-
-  if (tipo === 'inundacion') {
-    color = nivel === 'alta' ? HAZARD_COLORS.inundacion.alta : HAZARD_COLORS.inundacion.media;
-    fillColor = nivel === 'alta' ? HAZARD_COLORS.inundacion.fillAlta : HAZARD_COLORS.inundacion.fillMedia;
-  } else if (tipo === 'deslizamiento') {
-    color = nivel === 'alta' ? HAZARD_COLORS.deslizamiento.alta : HAZARD_COLORS.deslizamiento.media;
-    fillColor = nivel === 'alta' ? HAZARD_COLORS.deslizamiento.fillAlta : HAZARD_COLORS.deslizamiento.fillMedia;
-  } else if (tipo === 'incendio_forestal') {
-    color = nivel === 'alta' ? HAZARD_COLORS.incendio_forestal.alta : HAZARD_COLORS.incendio_forestal.media;
-    fillColor = nivel === 'alta' ? HAZARD_COLORS.incendio_forestal.fillAlta : HAZARD_COLORS.incendio_forestal.fillMedia;
-  }
+  const color = zoneLevel ? RISK_COLORS[zoneLevel] : '#64748b';
+  const fillColor = color;
 
   return {
-    color: isSelected ? '#f8fafc' : color,
+    color: isSelected ? MAP_INK.selected : color,
+    dashArray: '6 4',
     weight: isSelected ? 3.5 : nivel === 'alta' ? 2.2 : 1.5,
     opacity: 0.95,
     fillColor,
-    fillOpacity: nivel === 'alta' ? 0.45 : 0.25,
+    fillOpacity: nivel === 'alta' ? 0.32 : 0.2,
   };
-}
-
-export function getPointColor(feature: HazardFeature): string {
-  const props = feature.properties ?? {};
-  const level = String(props.risk_level ?? props.nivel_amenaza ?? '').toLowerCase();
-  const rawScore = typeof props.risk_score === 'number' ? props.risk_score : null;
-  const score = rawScore !== null ? (rawScore <= 1 ? rawScore * 100 : rawScore) : null;
-
-  if (
-    level.includes('crit') ||
-    level.includes('alt') ||
-    level.includes('high') ||
-    (score !== null && score >= 70)
-  ) {
-    return HAZARD_COLORS.punto.high;
-  }
-  if (level.includes('med') || (score !== null && score >= 40)) {
-    return HAZARD_COLORS.punto.medium;
-  }
-  if (level.includes('baj') || level.includes('low') || (score !== null && score < 40)) {
-    return HAZARD_COLORS.punto.low;
-  }
-  return HAZARD_COLORS.punto.default;
 }
 
 export function shouldShowFeature(feature: HazardFeature, filters: LayerFilters): boolean {

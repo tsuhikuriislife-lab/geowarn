@@ -200,7 +200,7 @@ export class StubQvacPsyProvider implements QvacPsyProvider {
         ? 'Activar comunicación preventiva sin pánico'
         : 'Activate calm preventive outreach',
       action: isEs
-        ? `Enviar alertas claras y accesibles a los ${s.total_households || 'hogares'} hogares de ${zoneLabel}, priorizando contacto asistido para adultos mayores y personas con discapacidad.`
+        ? `Enviar alertas claras y accesibles a los ${s.total_households ? `${s.total_households} ` : ''}hogares de ${zoneLabel}, priorizando contacto asistido para adultos mayores y personas con discapacidad.`
         : `Send clear, accessible alerts to households in ${zoneLabel}, prioritizing assisted outreach for older adults and people with disabilities.`,
       target_group: isEs
         ? 'Hogares con adultos mayores, menores de 5 años y discapacidad'
@@ -255,7 +255,7 @@ export class StubQvacPsyProvider implements QvacPsyProvider {
 
     const plainLanguageSummary = isEs
       ? `La zona ${zoneLabel} (${input.zone_id}) presenta un nivel de riesgo ${classification.toUpperCase()} asociado a ${hazardLabel}. ` +
-        `En el área se registran ${s.total_households} hogares (${s.total_people} personas), lo que exige combinar prevención técnica con apoyo social directo. ` +
+        `En el área se registran ${s.total_households ? `${s.total_households} hogares y ` : ''}${s.total_people} personas, lo que exige combinar prevención técnica con apoyo social directo. ` +
         `Una intervención temprana y coordinada reduce significativamente el impacto sobre las familias más expuestas.`
       : `Zone ${zoneLabel} (${input.zone_id}) is assessed at ${classification.toUpperCase()} risk for ${hazardLabel}. ` +
         `With ${s.total_households} households (${s.total_people} people) in the area, technical mitigation must be paired with targeted social support. ` +

@@ -32,6 +32,10 @@ Microservicio backend en **Python + FastAPI + PySpark** (puerto `8001`) encargad
 | Método | Ruta | Descripción |
 | --- | --- | --- |
 | `GET` | `/health` | Estado del servicio, motor activo (`pyspark` / `python-fallback`), disponibilidad de Java/PySpark y conteo de registros cargados. |
+| `GET` | `/api/v1/prevention-plan` | Plan de prevención por zona, solo totales (público). |
+| `GET` | `/api/v1/prevention-plan/properties` | Medida por inmueble (clave de campo o funcionario). |
+| `GET` | `/api/v1/public/property/{id}` | Nivel de riesgo y qué hacer (público). |
+| `GET` | `/api/v1/session` | Rol de la clave enviada en `X-GeoWarn-Key`. |
 | `GET` | `/api/v1/audit/data-quality` | Reporte completo de anomalías detectadas y corregidas en `inmuebles.csv`. |
 | `GET` | `/api/v1/audit/risk-summary` | Distribución de riesgo global, por zona, por barrio, por grupo SISBEN y población vulnerable. |
 | `GET` | `/api/v1/geojson/risk-points` | GeoJSON `FeatureCollection` de inmuebles limpios enriquecidos con puntajes de riesgo y atributos socioeconómicos (soporta filtros `tipo_amenaza`, `nivel_riesgo`, `id_zona`, `barrio`, `solo_construcciones_2026`, `limit`). |
@@ -60,3 +64,9 @@ docker run -p 8001:8001 \
   -v "${PWD}/../../sample_datos_reto_prevencion (1):/data/samples:ro" \
   geowarn-data-processing
 ```
+
+## Claves y archivos de resultados
+
+`data-quality`, `risk-points` y `risk-summary` con filtros exigen la clave de funcionario en `X-GeoWarn-Key`. Defínela en `GEOWARN_KEYS` dentro de `.env` (ver `.env.example`).
+
+Para regenerar `entregables/` y el respaldo público del frontend: `python scripts/export_results.py`.
