@@ -169,11 +169,16 @@ Retorna el resumen pluviométrico a partir de `estaciones_lluvia.csv` y `lluvia_
       "zonas_cubiertas": ["ZI-01", "ZI-02"],
       "max_lluvia_mm_h": 34.2,
       "exceedances_count": 3,
-      "alert_status": "warning"
+      "alert_status": "warning",
+      "zonas_en_alerta": [
+        { "id_zona": "ZI-01", "lluvia_mm": 34.2, "umbral_mm_h": 25, "fecha_hora": "2026-09-16 14:00" }
+      ]
     }
   ]
 }
 ```
+
+`zonas_en_alerta` trae solo las zonas que superaron **su propio** umbral, con su hora de más lluvia.
 
 ---
 
@@ -299,6 +304,9 @@ Reporta los canales habilitados y el estado de `DRY_RUN`.
 }
 ```
 
+### Acceso
+Todas las rutas `/api/v1/notifications/*` exigen `X-GeoWarn-Key` de **funcionario**. El servicio la comprueba con `GET /api/v1/session` del servicio de datos: `401` sin clave válida, `403` para otro rol y `503` si no se puede comprobar.
+
 ### `POST /api/v1/notifications/send`
 Envía una notificación individual por `email`, `sms` o `whatsapp` y registra el resultado para auditoría.
 
@@ -378,6 +386,13 @@ Despacha una alerta masiva multicanal a una lista de hogares/destinatarios respe
   ]
 }
 ```
+
+### `POST /api/v1/notifications/auto-dispatch`
+Avisa a hogares de prueba, por zona (`zone_id`) o, sin ella, a las zonas cuya lluvia superó su umbral.
+
+**Request Body:** `{ "zone_id": "ZI-01", "severity": "alta", "limit": 25 }`
+
+Empieza por las viviendas de mayor riesgo, omite siempre a quien no aceptó avisos y cuenta aparte a quien prefiere visita.
 
 ### `GET /api/v1/notifications/history`
 Retorna el historial auditable de notificaciones enviadas o simuladas.

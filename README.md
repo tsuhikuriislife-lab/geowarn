@@ -22,6 +22,19 @@ Para el diseño detallado, diagramas y decisiones técnicas, consulta:
 
 ---
 
+## Entregables del reto
+
+| Entregable | Dónde está |
+| :--- | :--- |
+| 1. Prototipo | Este repositorio; ver [Inicio rápido](#inicio-rápido--quick-start) |
+| 2. Modelo de riesgo | [docs/modelo-y-plan.md](docs/modelo-y-plan.md) y `entregables/resultados_riesgo.csv` |
+| 3. Plan por zona | Pestaña «Plan» y `entregables/plan_prevencion.csv` |
+| 4. Integración | `entregables/Documento_de_integracion_GeoWarn.pdf` (y `.docx`) |
+
+**Bonus:** alertas por zona y a hogares (simuladas), aviso por lluvia, ficha imprimible, costeo, construcciones nuevas y registro de visitas.
+
+---
+
 ## Dataset Sintético / Sample Dataset (Read-Only)
 
 El directorio `sample_datos_reto_prevencion (1)/` es **de solo lectura** y contiene datos 100% sintéticos en WGS84 (`EPSG:4326`), UTF-8:
@@ -80,6 +93,35 @@ Una vez iniciados los servicios:
 - **Data Processing API:** `http://localhost:8001/health`
 - **AI QVAC API:** `http://localhost:8002/health`
 - **Notifications API:** `http://localhost:8003/health`
+
+### Sin Docker (Linux o macOS)
+
+Hace falta Python 3.10+ y Node 20+. Java no es necesario. Abre una terminal por servicio, desde la raíz del repositorio:
+
+```bash
+# 1. Datos y riesgo (puerto 8001)
+cd services/data-processing
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+printf 'ENGINE_MODE=python\nGEOWARN_KEYS=funcionario:ELIGE-UNA,campo:ELIGE-OTRA\n' > .env   # solo la primera vez
+.venv/bin/uvicorn app.main:app --env-file .env --port 8001
+```
+
+```bash
+# 2. Página web (puerto 3000)
+cd frontend && npm ci && npm run dev
+```
+
+```bash
+# 3. Notificaciones, en modo de prueba (puerto 8003)
+cd services/notifications && npm ci && npm run dev
+```
+
+```bash
+# 4. Textos con IA, opcional (puerto 8002)
+cd services/ai-qvac && npm ci && npm run dev
+```
+
+Abre `http://localhost:3000`. La consulta pública no pide clave; para entrar como funcionario o campo se usan las claves que elegiste en `GEOWARN_KEYS`.
 
 ### 3. Ejecución Local por Servicio / Local Development
 
