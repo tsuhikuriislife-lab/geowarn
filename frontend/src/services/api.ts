@@ -8,6 +8,7 @@ import type {
   RiskSummary,
   ServiceHealth,
 } from '../types/geowarn';
+import type { PreventionPlan, PublicProperty, Role } from '../types/plan';
 
 export const API_CONFIG = {
   dataUrl: (import.meta.env.VITE_DATA_API_URL || 'http://localhost:8001').replace(/\/+$/, ''),
@@ -17,6 +18,15 @@ export const API_CONFIG = {
   ).replace(/\/+$/, ''),
 };
 
+class HttpError extends Error {
+  constructor(readonly status: number) {
+    super(`HTTP ${status}`);
+  }
+}
+
+// Solo en memoria de esta pestaña; se envía únicamente al servicio de datos.
+let accessKey = '';
+
 async function fetchJson<T>(url: string, init?: RequestInit, timeoutMs = 2500): Promise<T> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
@@ -25,12 +35,13 @@ async function fetchJson<T>(url: string, init?: RequestInit, timeoutMs = 2500): 
       ...init,
       signal: controller.signal,
       headers: {
-        'Content-Type': 'application/json',
+        ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(accessKey && url.startsWith(`${API_CONFIG.dataUrl}/`) ? { 'X-GeoWarn-Key': accessKey } : {}),
         ...(init?.headers ?? {}),
       },
     });
     if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
+      throw new HttpError(response.status);
     }
     return (await response.json()) as T;
   } finally {
@@ -97,75 +108,23 @@ export const FALLBACK_RISK_SUMMARY: RiskSummary = {
     sisben_a_households: 373,
     informal_properties: 380,
   },
-  top_zones: [
-    {
-      id_zona: 'ZI-01',
-      nombre_zona: 'Inundación San Isidro - La Esperanza',
-      tipo_amenaza: 'inundacion',
-      avg_risk_score: 78.4,
-      properties_count: 84,
-    },
-    {
-      id_zona: 'ZD-01',
-      nombre_zona: 'Ladera Alto Bonito',
-      tipo_amenaza: 'deslizamiento',
-      avg_risk_score: 74.9,
-      properties_count: 72,
-    },
-    {
-      id_zona: 'ZI-05',
-      nombre_zona: 'Inundación Villa Paraíso - El Porvenir',
-      tipo_amenaza: 'inundacion',
-      avg_risk_score: 71.2,
-      properties_count: 68,
-    },
-    {
-      id_zona: 'ZF-01',
-      nombre_zona: 'Cobertura vegetal Villa Linda',
-      tipo_amenaza: 'incendio_forestal',
-      avg_risk_score: 64.5,
-      properties_count: 51,
-    },
-  ],
+  top_zones: [],
 };
 
-export const FALLBACK_RAINFALL: RainfallWarning = {
-  source: 'fallback',
-  stations: [
-    {
-      id_estacion: 'EST-01',
-      nombre: 'Estación Suroriente',
-      max_lluvia_mm_h: 29.4,
-      umbral_alerta_mm_h: 25,
-      estado: 'alerta',
-      zonas_cubiertas: 'ZI-01, ZI-04, ZD-01',
-    },
-    {
-      id_estacion: 'EST-02',
-      nombre: 'Estación Centro',
-      max_lluvia_mm_h: 24.8,
-      umbral_alerta_mm_h: 30,
-      estado: 'vigilancia',
-      zonas_cubiertas: 'ZI-02, ZI-03',
-    },
-    {
-      id_estacion: 'EST-03',
-      nombre: 'Estación Ladera Occidente',
-      max_lluvia_mm_h: 19.2,
-      umbral_alerta_mm_h: 28,
-      estado: 'normal',
-      zonas_cubiertas: 'ZD-02, ZD-03, ZD-04',
-    },
-    {
-      id_estacion: 'EST-04',
-      nombre: 'Estación Ribera Norte',
-      max_lluvia_mm_h: 26.1,
-      umbral_alerta_mm_h: 25,
-      estado: 'alerta',
-      zonas_cubiertas: 'ZI-06, ZI-07',
-    },
-  ],
-};
+let backup: Promise<{ plan: PreventionPlan; stations: Array<Record<string, unknown>> }> | null = null;
+
+/** Totales reales exportados del backend, para cuando está apagado. */
+function fetchBackup() {
+  backup ??= fetchJson<{ plan: PreventionPlan; stations: Array<Record<string, unknown>> }>(
+    '/data/respaldo.json',
+    undefined,
+    10000
+  ).catch((error) => {
+    backup = null;
+    throw error;
+  });
+  return backup;
+}
 
 export async function checkAllServicesHealth(): Promise<ServiceHealth[]> {
   const targets = [
@@ -324,90 +283,92 @@ export async function fetchRiskSummary(): Promise<RiskSummary> {
 
 export async function fetchRainfallWarning(): Promise<RainfallWarning> {
   try {
-    const raw = await fetchJson<Record<string, unknown>>(
+    const raw = await fetchJson<{ stations: Array<Record<string, unknown>> }>(
       `${API_CONFIG.dataUrl}/api/v1/early-warning/rainfall`
     );
-    if (Array.isArray(raw.stations)) {
-      const normalized = (raw.stations as Array<Record<string, unknown>>).map((st) => {
-        const alertStatus = String(st.alert_status ?? st.estado ?? 'normal').toLowerCase();
-        const estado: 'normal' | 'vigilancia' | 'alerta' =
-          alertStatus === 'critical' || alertStatus === 'alerta'
-            ? 'alerta'
-            : alertStatus === 'warning' || alertStatus === 'vigilancia'
-              ? 'vigilancia'
-              : 'normal';
-        const zonas = Array.isArray(st.zonas_cubiertas)
-          ? (st.zonas_cubiertas as string[]).join(', ')
-          : String(st.zonas_cubiertas ?? '');
-        return {
-          id_estacion: String(st.id_estacion ?? 'EST'),
-          nombre: String(st.nombre ?? 'Estación'),
-          max_lluvia_mm_h: Number(st.max_lluvia_mm_h ?? 0),
-          umbral_alerta_mm_h: Number(st.umbral_alerta_mm_h ?? 25),
-          estado,
-          zonas_cubiertas: zonas,
-        };
-      });
-      return { source: 'live', stations: normalized };
-    }
-    return FALLBACK_RAINFALL;
+    return { source: 'live', stations: raw.stations.map(toStation) };
   } catch {
-    return FALLBACK_RAINFALL;
+    return { source: 'fallback', stations: (await fetchBackup()).stations.map(toStation) };
   }
 }
 
-// Solo estos campos llegan al mapa: los datos de hogares son personales (Ley 1581 de 2012).
-const PUBLIC_POINT_FIELDS = [
-  'id_inmueble', 'id_zona', 'barrio', 'localidad', 'tipo_amenaza', 'indice_riesgo', 'nivel_riesgo',
-  'risk_score', 'risk_level', 'amenaza_score', 'vulnerabilidad_fisica_score', 'vulnerabilidad_social_score',
-];
-const HOUSEHOLD_FACTOR = /sisben|discapacidad|menores|adultos mayores/i;
-
-function toPublicPoints(collection: HazardFeatureCollection): HazardFeatureCollection {
+function toStation(st: Record<string, unknown>): RainfallWarning['stations'][number] {
+  const status = String(st.alert_status ?? 'normal');
   return {
-    type: 'FeatureCollection',
-    features: collection.features.map((feature) => {
-      const raw = feature.properties ?? {};
-      const factors = Array.isArray(raw.factores_principales) ? raw.factores_principales : [];
-      return {
-        type: 'Feature',
-        geometry: feature.geometry,
-        properties: {
-          ...Object.fromEntries(
-            PUBLIC_POINT_FIELDS.filter((key) => key in raw).map((key) => [key, raw[key]])
-          ),
-          elemento: 'punto_riesgo',
-          factores_principales: factors.map(String).filter((f) => !HOUSEHOLD_FACTOR.test(f)),
-        },
-      };
-    }),
+    id_estacion: String(st.id_estacion),
+    nombre: String(st.nombre),
+    max_lluvia_mm_h: Number(st.max_lluvia_mm_h ?? 0),
+    umbral_alerta_mm_h: Number(st.umbral_alerta_mm_h ?? 0),
+    estado: status === 'critical' ? 'alerta' : status === 'warning' ? 'vigilancia' : 'normal',
+    zonas_cubiertas: Array.isArray(st.zonas_cubiertas) ? st.zonas_cubiertas.join(', ') : '',
   };
 }
 
-/** Inmuebles con su riesgo: del backend si responde; si no, del archivo exportado con el mismo modelo. */
-export async function fetchRiskPointsGeoJson(): Promise<{
-  source: 'live' | 'fallback';
-  data: HazardFeatureCollection;
-}> {
+/** Casas que puede ver el rol de la clave actual. */
+export function fetchHouses(): Promise<HazardFeatureCollection> {
+  return fetchJson<HazardFeatureCollection>(
+    `${API_CONFIG.dataUrl}/api/v1/prevention-plan/properties`,
+    undefined,
+    10000
+  );
+}
+
+/** Plan por zona: del backend o, si está apagado, del respaldo con los mismos totales. */
+export async function fetchPreventionPlan(): Promise<PreventionPlan> {
   try {
-    const data = await fetchJson<HazardFeatureCollection>(
-      `${API_CONFIG.dataUrl}/api/v1/geojson/risk-points`
-    );
-    if (data?.type === 'FeatureCollection' && Array.isArray(data.features)) {
-      return { source: 'live', data: toPublicPoints(data) };
-    }
+    return await fetchJson<PreventionPlan>(`${API_CONFIG.dataUrl}/api/v1/prevention-plan`);
   } catch {
-    // Backend apagado: se usa el archivo exportado.
+    return (await fetchBackup()).plan;
   }
-  const data = await fetchJson<HazardFeatureCollection>('/data/inmuebles_riesgo.geojson', undefined, 10000);
-  return { source: 'fallback', data: toPublicPoints(data) };
+}
+
+/** Devuelve el rol de la clave, o un error legible. */
+export async function login(key: string): Promise<{ role: Role } | { error: string }> {
+  accessKey = key;
+  try {
+    const { rol } = await fetchJson<{ rol: Role }>(`${API_CONFIG.dataUrl}/api/v1/session`);
+    return { role: rol };
+  } catch (error) {
+    accessKey = '';
+    return {
+      error:
+        error instanceof HttpError && error.status === 401
+          ? 'Esa clave no es válida.'
+          : 'No hay conexión con el servidor. Enciende el backend e inténtalo de nuevo.',
+    };
+  }
+}
+
+export function logout(): void {
+  accessKey = '';
+}
+
+export async function fetchPublicProperty(
+  id: string
+): Promise<{ property: PublicProperty } | { error: string }> {
+  try {
+    return {
+      property: await fetchJson<PublicProperty>(
+        `${API_CONFIG.dataUrl}/api/v1/public/property/${encodeURIComponent(id)}`
+      ),
+    };
+  } catch (error) {
+    return {
+      error:
+        error instanceof HttpError && error.status === 404
+          ? `No encontramos la casa ${id}. Revisa el código.`
+          : 'La consulta no está disponible ahora. Inténtalo más tarde.',
+    };
+  }
 }
 
 export async function requestAiRiskBrief(payload: {
   id_zona: string;
   nombre_zona: string;
   tipo_amenaza: string;
-  nivel_amenaza: string;
+  nivel_riesgo: string;
+  inmuebles: number;
+  personas: number;
 }): Promise<AiRiskBriefResponse> {
   try {
     const res = await fetchJson<Record<string, unknown>>(
@@ -418,14 +379,10 @@ export async function requestAiRiskBrief(payload: {
           zone_id: payload.id_zona,
           zone_name: payload.nombre_zona,
           hazard_type: payload.tipo_amenaza,
-          risk_level: payload.nivel_amenaza === 'alta' ? 'critico' : payload.nivel_amenaza || 'alto',
+          risk_level: payload.nivel_riesgo,
           metrics: {
-            properties_count: 65,
-            households_count: 88,
-            menores_5: 24,
-            adultos_mayores: 19,
-            personas_discapacidad: 6,
-            sisben_a_b_pct: 78.5,
+            properties_count: payload.inmuebles,
+            total_people: payload.personas,
           },
           language: 'es',
         }),
@@ -444,7 +401,7 @@ export async function requestAiRiskBrief(payload: {
     return {
       source: 'fallback',
       model: 'qvac-psy (preview)',
-      summary: `Zona ${payload.id_zona} (${payload.nombre_zona}) presenta amenaza ${payload.nivel_amenaza || 'alta'} por ${payload.tipo_amenaza}. Se priorizan hogares SISBEN A/B, personas mayores y construcciones recientes de 2026 sin visita técnica.`,
+      summary: `Zona ${payload.id_zona} (${payload.nombre_zona}) tiene riesgo ${payload.nivel_riesgo} por ${payload.tipo_amenaza}. Se priorizan hogares SISBEN A/B, personas mayores y construcciones recientes de 2026 sin visita técnica.`,
       recommendations: [
         'Programar visita técnica preventiva en viviendas construidas en 2026 dentro del polígono de amenaza alta.',
         'Activar ruta de alerta temprana comunitaria por WhatsApp y SMS con instrucciones claras de evacuación.',

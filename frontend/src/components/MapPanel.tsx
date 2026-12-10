@@ -16,7 +16,8 @@ import {
 } from '../utils/hazardStyles';
 import { startIncidents } from '../utils/incidentLayer';
 import { getIncidentEmoji, type HazardZone } from '../utils/incidents';
-import { createCanvasHouse, createHouseIcon, getHouseSize, type HouseLayer } from '../utils/houseIcon';
+import { createCanvasHouse, createHouseIcon, getHouseSize, setHouseStyle, type HouseLayer } from '../utils/houseIcon';
+import { MEASURE_INFO, type Measure } from '../types/plan';
 import { startWaves } from '../utils/waveLayer';
 import {
   getRiskLevel,
@@ -33,6 +34,12 @@ interface MapPanelProps {
   zones: HazardZone[];
   houses: HazardFeatureCollection | null;
   zoneRisks: Record<string, ZoneRisk>;
+  accessible: boolean;
+  houseScale: number;
+  onHouseScale: (scale: number) => void;
+  focusHouse: { id: string; n: number } | null;
+  /** Solo los funcionarios añaden puntos. */
+  canEdit: boolean;
   filters: LayerFilters;
   onToggleFilter: (key: keyof LayerFilters) => void;
   selectedIndex: number | null;
@@ -102,11 +109,23 @@ function buildHousePopupHtml(house: HazardFeature): string {
   const why = factors.length
     ? `<div class="house-why">Qué sube su riesgo</div><ul>${factors.map((f) => `<li>${escapeHtml(f)}</li>`).join('')}</ul>`
     : '';
+  const info = MEASURE_INFO[p.medida as Measure];
+  const measure = info
+    ? `<div class="house-measure"><b>${info.emoji} ${info.label}</b> ${escapeHtml(p.motivo_medida ?? '')}${
+        typeof p.indice_despues === 'number' && p.indice_despues !== score
+          ? `<br>Con el plan bajaría a ${p.indice_despues.toFixed(1)}/100.`
+          : ''
+      }</div>`
+    : '';
+  const people =
+    typeof p.num_personas === 'number'
+      ? `<div class="house-why">${p.num_personas} personas</div><small>${p.menores_5} menores de 5 · ${p.adultos_mayores} adultos mayores · ${p.personas_discapacidad} con discapacidad</small>`
+      : '';
   return `<div class="house-popup">
     <strong>${escapeHtml(p.id_inmueble ?? 'Inmueble')}</strong>
     <small>${escapeHtml(p.barrio ?? '')} · ${escapeHtml(p.id_zona ?? '')} · ${escapeHtml(getHazardLabel(String(p.tipo_amenaza ?? '')))}</small>
     <div class="house-level"><i style="background:${RISK_COLORS[level]}"></i>Prioridad ${RISK_LABELS[level].toLowerCase()}${score !== null ? ` · ${score.toFixed(1)}/100` : ''}</div>
-    ${bars}${why}
+    ${measure}${bars}${why}${people}
   </div>`;
 }
 
@@ -153,6 +172,11 @@ export function MapPanel({
   zones,
   houses,
   zoneRisks,
+  accessible,
+  houseScale,
+  onHouseScale,
+  focusHouse,
+  canEdit,
   filters,
   onToggleFilter,
   selectedIndex,
@@ -236,6 +260,8 @@ export function MapPanel({
     tileLayerRef.current = L.tileLayer(cfg.url, {
       attribution: cfg.attribution,
       maxZoom: cfg.maxZoom,
+      // Los mapas grises de Esri vienen vacíos a más detalle
+      maxNativeZoom: cfg.maxZoom === 16 ? 14 : cfg.maxZoom,
     }).addTo(map);
     tileLayerRef.current.bringToBack();
   }, [basemap]);
@@ -290,7 +316,8 @@ export function MapPanel({
         featureLayer.bindPopup(buildPopupHtml(feat as HazardFeature, idx, zoneRisk), {
           className: 'geowarn-popup',
           autoPan: true,
-          autoPanPadding: [24, 24],
+          autoPanPaddingTopLeft: [24, 124],
+      autoPanPaddingBottomRight: [24, 24],
         });
         featureLayer.on('click', () => {
           if (!addPointModeRef.current && idx >= 0) {
@@ -307,7 +334,7 @@ export function MapPanel({
       map.fitBounds(layer.getBounds(), { padding: [24, 24] });
       hasFittedInitialRef.current = true;
     }
-  }, [geoJson, filters, selectedIndex, onSelectFeature, zoneRisks]);
+  }, [geoJson, filters, selectedIndex, onSelectFeature, zoneRisks, accessible]);
 
   const { inundacion, deslizamiento, incendio_forestal: incendioForestal, riskPoints } = filters;
 
@@ -320,6 +347,8 @@ export function MapPanel({
       deslizamiento,
       incendio_forestal: incendioForestal,
     };
+    setHouseStyle(houseScale, accessible);
+    map.getContainer().style.setProperty('--house-size', `${getHouseSize(map.getZoom())}px`);
     const group = L.featureGroup();
     // De menor a mayor prioridad, para que las críticas queden encima
     for (const level of [...RISK_LEVELS].reverse()) {
@@ -333,6 +362,8 @@ export function MapPanel({
     }
     group.bindPopup((layer) => buildHousePopupHtml((layer as HouseLayer).house), {
       className: 'geowarn-popup',
+      // Deja libre la barra superior del mapa
+      autoPanPaddingTopLeft: [24, 124],
     });
     group.bindTooltip((layer) => {
       const { house } = layer as HouseLayer;
@@ -350,7 +381,25 @@ export function MapPanel({
       group.remove();
       housesLayerRef.current = null;
     };
-  }, [houses, riskPoints, hiddenLevels, inundacion, deslizamiento, incendioForestal]);
+  }, [houses, riskPoints, hiddenLevels, inundacion, deslizamiento, incendioForestal, houseScale, accessible]);
+
+  // Ir a una casa desde el buscador o la lista
+  useEffect(() => {
+    if (focusHouse) setHiddenLevels((prev) => (prev.length ? [] : prev));
+  }, [focusHouse]);
+  const focusedRef = useRef(0);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !focusHouse || hiddenLevels.length || focusedRef.current === focusHouse.n) return;
+    const layer = (housesLayerRef.current?.getLayers() as HouseLayer[] | undefined)?.find(
+      (l) => l.house.properties?.id_inmueble === focusHouse.id
+    );
+    if (!layer) return;
+    focusedRef.current = focusHouse.n;
+    map.setView(layer.getLatLng(), 16, { animate: false });
+    // La ficha es del grupo: se abre como si se pulsara la casa
+    layer.fire('click', { latlng: layer.getLatLng() }, true);
+  }, [focusHouse, houses, riskPoints, hiddenLevels, inundacion, deslizamiento, incendioForestal]);
 
   // Ondas de las casas y zonas críticas
   useEffect(() => {
@@ -373,7 +422,7 @@ export function MapPanel({
       .filter((zone) => zoneRisks[zone.id]?.level === 'critico' && enabled[zone.tipo])
       .map((zone) => L.geoJSON(zone.feature).getBounds());
     return startWaves(map, criticalHouses, criticalZones);
-  }, [houses, zones, zoneRisks, riskPoints, hiddenLevels, inundacion, deslizamiento, incendioForestal]);
+  }, [houses, zones, zoneRisks, riskPoints, hiddenLevels, inundacion, deslizamiento, incendioForestal, accessible]);
 
   // Simulación de emergencia: emojis que suben despacio dentro de cada zona visible
   useEffect(() => {
@@ -467,15 +516,17 @@ export function MapPanel({
             </option>
           ))}
         </select>
-        <button
-          type="button"
-          className={`btn-icon ${addPointMode ? 'btn-active' : ''}`}
-          onClick={() => setAddPointMode((v) => !v)}
-          title="Pulsa en el mapa para añadir un punto"
-        >
-          <MapPinPlus size={15} />
-          <span>{addPointMode ? 'Pulsa el mapa…' : 'Añadir punto'}</span>
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            className={`btn-icon ${addPointMode ? 'btn-active' : ''}`}
+            onClick={() => setAddPointMode((v) => !v)}
+            title="Pulsa en el mapa para añadir un punto"
+          >
+            <MapPinPlus size={15} />
+            <span>{addPointMode ? 'Pulsa el mapa…' : 'Añadir punto'}</span>
+          </button>
+        )}
         <button type="button" className="btn-icon" onClick={handleFitBounds} title="Ver todas las zonas">
           <Crosshair size={15} />
           <span>Ver todo</span>
@@ -490,6 +541,7 @@ export function MapPanel({
           title="Mostrar u ocultar capas"
         >
           <Layers size={15} />
+          <span>Capas</span>
         </button>
       </div>
 
@@ -558,6 +610,16 @@ export function MapPanel({
               <span>{RISK_LABELS[level]}</span>
             </label>
           ))}
+          {houses && (
+            <label className="form-field">
+              <span>Tamaño de las casas</span>
+              <select value={houseScale} onChange={(e) => onHouseScale(Number(e.target.value))}>
+                <option value={1}>Normal</option>
+                <option value={1.4}>Grande</option>
+                <option value={1.9}>Muy grande</option>
+              </select>
+            </label>
+          )}
         </div>
       )}
 

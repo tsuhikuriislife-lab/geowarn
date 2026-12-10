@@ -19,8 +19,7 @@ export function ZoneListPanel({ zones, zoneRisks, selectedZoneId, onSelectZone }
     .flatMap((zone) => (zoneRisks[zone.id] ? [{ zone, risk: zoneRisks[zone.id] }] : []))
     .sort(
       (a, b) =>
-        RISK_LEVELS.indexOf(a.risk.level) - RISK_LEVELS.indexOf(b.risk.level) ||
-        b.risk.critical / b.risk.total - a.risk.critical / a.risk.total
+        a.risk.order - b.risk.order
     );
   const visible = expanded ? ranked : ranked.slice(0, COLLAPSED_COUNT);
 
@@ -28,7 +27,7 @@ export function ZoneListPanel({ zones, zoneRisks, selectedZoneId, onSelectZone }
     <section className="zone-panel">
       <span className="eyebrow">Monitoreo preventivo</span>
       <h2>Zonas de riesgo</h2>
-      <p className="zone-intro">Explora qué zonas e inmuebles conviene atender primero.</p>
+      <p className="zone-intro">Pulsa una zona para verla en el mapa.</p>
 
       <div className="zone-list-head">
         <strong>Zonas por prioridad</strong>

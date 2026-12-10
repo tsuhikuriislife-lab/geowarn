@@ -6,7 +6,6 @@ import {
   BrainCircuit,
   CloudRain,
   Layers,
-  MapPinned,
   RefreshCw,
   Send,
   ShieldAlert,
@@ -26,17 +25,17 @@ import {
   checkAllServicesHealth,
   fetchDataQuality,
   fetchRainfallWarning,
-  fetchRiskPointsGeoJson,
   fetchRiskSummary,
   requestAiCraftAlert,
   requestAiRiskBrief,
   sendNotification,
 } from '../services/api';
+import type { PreventionPlan } from '../types/plan';
 import { getHazardLabel, HAZARD_COLORS } from '../utils/hazardStyles';
 
 interface AuditRiskPanelProps {
   geoJson: HazardFeatureCollection | null;
-  onMergeRiskPoints: (points: HazardFeatureCollection) => void;
+  plan: PreventionPlan | null;
 }
 
 function pct(part: number, total: number): string {
@@ -51,7 +50,7 @@ function getHazardColor(tipo: string): string {
   return '#64748b';
 }
 
-export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelProps) {
+export function AuditRiskPanel({ geoJson, plan }: AuditRiskPanelProps) {
   const [health, setHealth] = useState<ServiceHealth[]>([]);
   const [quality, setQuality] = useState<DataQualityReport | null>(null);
   const [riskSummary, setRiskSummary] = useState<RiskSummary | null>(null);
@@ -67,7 +66,6 @@ export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelPro
   const [craftedAlert, setCraftedAlert] = useState<AiCraftAlertResponse | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
   const [dispatchLog, setDispatchLog] = useState<NotificationRecord[]>([]);
-  const [pointsLoadedSource, setPointsLoadedSource] = useState<string | null>(null);
 
   const uniqueZones = Array.from(
     new Map(
@@ -107,14 +105,6 @@ export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelPro
     void loadAll();
   }, [loadAll]);
 
-  const handleLoadRiskPoints = async () => {
-    const result = await fetchRiskPointsGeoJson();
-    onMergeRiskPoints(result.data);
-    setPointsLoadedSource(
-      `${result.data.features.length} inmuebles (${result.source === 'live' ? 'API en vivo' : 'vista previa'})`
-    );
-  };
-
   const handleGenerateBrief = async () => {
     const zone = uniqueZones.find((z) => z.id_zona === selectedZoneId) ?? {
       id_zona: selectedZoneId,
@@ -122,10 +112,18 @@ export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelPro
       tipo_amenaza: 'inundacion',
       nivel_amenaza: 'alta',
     };
+    const zonePlan = plan?.zonas.find((z) => z.id_zona === zone.id_zona);
     setAiBusy(true);
     try {
       const [brief, alert] = await Promise.all([
-        requestAiRiskBrief(zone),
+        requestAiRiskBrief({
+          id_zona: zone.id_zona,
+          nombre_zona: zone.nombre_zona,
+          tipo_amenaza: zone.tipo_amenaza,
+          nivel_riesgo: zonePlan?.nivel_zona ?? 'alto',
+          inmuebles: zonePlan?.inmuebles ?? 0,
+          personas: zonePlan?.personas ?? 0,
+        }),
         requestAiCraftAlert({
           id_zona: zone.id_zona,
           nombre_zona: zone.nombre_zona,
@@ -170,10 +168,6 @@ export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelPro
               <span>Prioridades de Inmuebles</span>
             </div>
             <div className="header-actions">
-              <button type="button" className="btn-xs btn-primary" onClick={handleLoadRiskPoints}>
-                <MapPinned size={12} />
-                <span>Ver en mapa</span>
-              </button>
               <button type="button" className="btn-xs" onClick={loadAll} disabled={loading}>
                 <RefreshCw size={12} className={loading ? 'spin' : ''} />
               </button>
@@ -198,10 +192,6 @@ export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelPro
               <span className="kpi-pill-lbl">Índice prom.</span>
             </div>
           </div>
-
-          {pointsLoadedSource && (
-            <div className="inline-notice">Cargados {pointsLoadedSource} en el mapa.</div>
-          )}
 
           {/* 4 niveles de prioridad */}
           <div className="priority-grid">
@@ -277,7 +267,7 @@ export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelPro
               <span>Inmuebles por Tipo de Riesgo</span>
             </div>
             <span className={`source-tag tag-${riskSummary.source}`}>
-              {riskSummary.source === 'live' ? 'Live :8001' : 'Sample Preview'}
+              {riskSummary.source === 'live' ? 'En vivo' : 'Datos guardados'}
             </span>
           </div>
 
@@ -389,7 +379,7 @@ export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelPro
               <span>Estaciones de Lluvia (Alerta Temprana)</span>
             </div>
             <span className={`source-tag tag-${rainfall.source}`}>
-              {rainfall.source === 'live' ? 'Live :8001' : 'Sample Preview'}
+              {rainfall.source === 'live' ? 'En vivo' : 'Datos guardados'}
             </span>
           </div>
           <div className="rainfall-list">
@@ -422,7 +412,7 @@ export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelPro
               <span>Auditoría de Calidad de Datos (PySpark ETL)</span>
             </div>
             <span className={`source-tag tag-${quality.source}`}>
-              {quality.source === 'live' ? 'Live :8001' : 'Sample Preview'}
+              {quality.source === 'live' ? 'En vivo' : 'Datos guardados'}
             </span>
           </div>
           <div className="stat-grid">

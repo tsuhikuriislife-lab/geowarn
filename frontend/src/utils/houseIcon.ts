@@ -1,6 +1,6 @@
 import L from 'leaflet';
 import type { HazardFeature } from '../types/geowarn';
-import { RISK_COLORS, type RiskLevel } from './riskLevels';
+import { RISK_COLORS, RISK_LABELS, type RiskLevel } from './riskLevels';
 
 const HOUSE_PATH = 'M12 2.5 1.8 11.4h2.9v9.1h14.6v-9.1h2.9z';
 const DOOR_PATH = 'M9.7 20.5v-5.8h4.6v5.8z';
@@ -15,8 +15,22 @@ export function createHouseIcon(level: RiskLevel, isSelected = false): L.DivIcon
   });
 }
 
+let houseScale = 1;
+let showLetters = false;
+
+/** Ajustes de visualización elegidos por el usuario. */
+export function setHouseStyle(scale: number, letters: boolean): void {
+  houseScale = scale;
+  if (letters !== showLetters) sprites.clear();
+  showLetters = letters;
+}
+
 /** Casas pequeñas con el mapa alejado y grandes al acercarse. */
 export function getHouseSize(zoom: number): number {
+  return getBaseSize(zoom) * houseScale;
+}
+
+function getBaseSize(zoom: number): number {
   if (zoom <= 11) return 7;
   if (zoom === 12) return 9;
   if (zoom === 13) return 14;
@@ -51,8 +65,16 @@ function getSprite(level: RiskLevel): HTMLCanvasElement {
     ctx.fillStyle = RISK_COLORS[level];
     ctx.fill(house);
     ctx.stroke(house);
-    ctx.fillStyle = '#fff';
-    ctx.fill(new Path2D(DOOR_PATH));
+    if (showLetters) {
+      // C, A, M o B: el nivel se entiende sin depender del color
+      ctx.fillStyle = level === 'medio' ? '#1f1f1f' : '#fff';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(RISK_LABELS[level][0], 12, 18.5);
+    } else {
+      ctx.fillStyle = '#fff';
+      ctx.fill(new Path2D(DOOR_PATH));
+    }
   }
   sprites.set(level, canvas);
   return canvas;

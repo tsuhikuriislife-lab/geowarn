@@ -22,9 +22,10 @@ services:
     environment:
       PORT: "8001"
       SAMPLES_DIR: /data/samples
+      GEOWARN_KEYS: "${GEOWARN_KEYS:-}"
       SPARK_MASTER: "${SPARK_MASTER:-local[*]}"
       SPARK_APP_NAME: "${SPARK_APP_NAME:-GeoWarnDataProcessing}"
-      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3000}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}"
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
     volumes:
       - "${SAMPLES_DIR:-./sample_datos_reto_prevencion (1)}:/data/samples:ro"
@@ -44,7 +45,7 @@ services:
       QVAC_RUNTIME_MODE: "${QVAC_RUNTIME_MODE:-stub}"
       QVAC_MODEL_ID: "${QVAC_MODEL_ID:-qvac-psy}"
       QVAC_MODEL_PATH: "${QVAC_MODEL_PATH:-/models/qvac-psy}"
-      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3000}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}"
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
     networks:
       - geowarn-net
@@ -72,7 +73,7 @@ services:
       TWILIO_WHATSAPP_FROM: "${TWILIO_WHATSAPP_FROM:-whatsapp:+14155238886}"
       WHATSAPP_CLOUD_API_TOKEN: "${WHATSAPP_CLOUD_API_TOKEN:-}"
       WHATSAPP_PHONE_NUMBER_ID: "${WHATSAPP_PHONE_NUMBER_ID:-}"
-      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3000}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}"
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
     volumes:
       - "${SAMPLES_DIR:-./sample_datos_reto_prevencion (1)}:/data/samples:ro"

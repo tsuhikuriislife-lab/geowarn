@@ -55,7 +55,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
         ? (rawTurbo as QvacTurboQuantMode)
         : 'TBQ4_0';
 
-  const corsOrigins = (env.CORS_ORIGINS ?? 'http://localhost:3000')
+  const corsOrigins = (env.CORS_ORIGINS ?? 'http://localhost:3000,http://127.0.0.1:3000')
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);

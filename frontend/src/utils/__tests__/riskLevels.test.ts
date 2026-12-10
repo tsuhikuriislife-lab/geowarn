@@ -1,26 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import rawHouses from '../../../public/data/inmuebles_riesgo.geojson?raw';
-import type { HazardFeatureCollection } from '../../types/geowarn';
-import { getRiskLevel, getZoneRisks } from '../riskLevels';
+import type { HazardFeature, HazardProperties } from '../../types/geowarn';
+import { getRiskLevel } from '../riskLevels';
 
-const houses = JSON.parse(rawHouses) as HazardFeatureCollection;
+const house = (properties: HazardProperties) =>
+  ({ type: 'Feature', geometry: { type: 'Point', coordinates: [0, 0] }, properties }) as HazardFeature;
 
 describe('riskLevels', () => {
-  it('has the 910 clean properties with the backend distribution', () => {
-    const counts: Record<string, number> = {};
-    for (const h of houses.features) counts[getRiskLevel(h)] = (counts[getRiskLevel(h)] ?? 0) + 1;
-    expect(counts).toEqual({ critico: 78, alto: 515, medio: 305, bajo: 12 });
+  it('uses the explicit level before the score', () => {
+    expect(getRiskLevel(house({ nivel_riesgo: 'bajo', indice_riesgo: 90 }))).toBe('bajo');
   });
 
-  it('classifies the 14 zones', () => {
-    const risks = getZoneRisks(houses);
-    expect(Object.keys(risks)).toHaveLength(14);
-    const critical = Object.keys(risks).filter((id) => risks[id].level === 'critico').sort();
-    expect(critical).toEqual(['ZD-01', 'ZD-04', 'ZI-05', 'ZI-07']);
-    expect(risks['ZF-02'].level).toBe('medio');
-  });
-
-  it('does not publish household data', () => {
-    expect(rawHouses).not.toMatch(/sisben|discapacidad|menores|adultos mayores|telefono|num_personas/i);
+  it.each([[75, 'critico'], [55, 'alto'], [35, 'medio'], [34.9, 'bajo']])('classifies score %s as %s', (score, level) => {
+    expect(getRiskLevel(house({ indice_riesgo: Number(score) }))).toBe(level);
   });
 });

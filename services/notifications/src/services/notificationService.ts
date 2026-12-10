@@ -123,7 +123,8 @@ export class NotificationService {
       const resolution = resolveHouseholdChannel(rawChannel);
 
       // 1. Habeas Data consent check (`acepta_notificaciones` in hogares.csv)
-      const consentDenied = item.acepta_notificaciones === false;
+      // Sin autorización explícita no se envía (Ley 1581 de 2012)
+      const consentDenied = item.acepta_notificaciones !== true;
       const allowConsentOverride =
         input.override_consent_for_critical === true && input.severity === "critica";
 
