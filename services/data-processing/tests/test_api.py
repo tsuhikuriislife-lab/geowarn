@@ -109,3 +109,14 @@ def test_rainfall_early_warning_endpoint() -> None:
         assert "umbral_alerta_mm_h" in first_station
         assert "exceedances_count" in first_station
         assert first_station["alert_status"] in {"normal", "warning", "critical"}
+
+
+def test_historical_events_requires_staff_role() -> None:
+    with _make_client() as client:
+        assert client.get("/api/v1/historical-events").status_code == 401
+        assert client.get("/api/v1/historical-events", headers=FIELD).status_code == 403
+        res = client.get("/api/v1/historical-events", headers=STAFF)
+        assert res.status_code == 200
+        body = res.json()
+        assert body["total"] == 140
+        assert len(body["events"]) == 140

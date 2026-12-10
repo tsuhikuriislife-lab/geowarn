@@ -79,6 +79,10 @@ class Settings:
         default_factory=lambda: os.getenv("GEOWARN_DB")
         or str(SERVICE_ROOT / "registros" / "geowarn.db")
     )
+    # URL interna del microservicio de autenticación (para validar cookies JWT HttpOnly + Redis)
+    auth_service_url: str = field(
+        default_factory=lambda: os.getenv("AUTH_SERVICE_URL", "").strip().rstrip("/")
+    )
     cors_origins: tuple[str, ...] = field(
         default_factory=lambda: tuple(
             origin.strip()

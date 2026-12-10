@@ -2,6 +2,11 @@ import { stat } from 'node:fs/promises';
 import { z } from 'zod';
 import type { AppConfig } from '../config.js';
 import type {
+  AligeoChatMessage,
+  AligeoChatRequest,
+  AligeoChatResponse,
+  AligeoTranslateRequest,
+  AligeoTranslateResponse,
   CraftMessageRequest,
   CraftMessageResponse,
   QvacModelStatus,
@@ -12,8 +17,16 @@ import type {
   RiskBriefResponse,
 } from '../types/qvac.js';
 import {
+  evaluateAligeoGuardrails,
+  resolveToolModel,
+} from './aligeoGuardrails.js';
+import { routeAligeoIntent } from './aligeoRouter.js';
+import {
+  buildAligeoSystemPrompt,
+  buildAligeoUserPrompt,
   buildCraftMessagePrompt,
   buildRiskBriefPrompt,
+  buildTranslatePsyPrompts,
   QVAC_PSY_ALERT_SYSTEM_PROMPT,
   QVAC_PSY_RISK_BRIEF_SYSTEM_PROMPT,
 } from './prompts.js';
@@ -59,10 +72,21 @@ const RawCraftMessageSchema = z.object({
   accessibility_notes: z.array(z.string()).default([]),
 });
 
+const RawAligeoChatSchema = z.object({
+  reply: z.string().min(1),
+  suggested_actions: z.array(z.string()).default([]),
+  guardrail_notice: z.string().optional(),
+});
+
+const RawTranslatePsySchema = z.object({
+  translated_text: z.string().min(1),
+  plain_language_note: z.string().default('Traducción adaptada con TranslatePsy.'),
+});
+
 function extractJsonObject(rawText: string): unknown {
-  const trimmed = rawText.trim();
-  const fencedMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = fencedMatch?.[1]?.trim() ?? trimmed;
+  const withoutThinking = rawText.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  const fencedMatch = withoutThinking.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fencedMatch?.[1]?.trim() ?? withoutThinking;
   const firstBrace = candidate.indexOf('{');
   const lastBrace = candidate.lastIndexOf('}');
   if (firstBrace === -1 || lastBrace === -1 || lastBrace < firstBrace) {
@@ -192,9 +216,19 @@ export class LocalQvacPsyProvider implements QvacPsyProvider {
     ];
   }
 
-  private async runLocalCompletion(systemPrompt: string, userPrompt: string): Promise<string> {
+  private async runLocalCompletion(
+    systemPrompt: string,
+    userPrompt: string,
+    history: AligeoChatMessage[] = [],
+  ): Promise<string> {
     if (this.sdkClient) {
-      const combined = `${systemPrompt}\n\n${userPrompt}`;
+      const historyBlock = history
+        .slice(-10)
+        .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content}`)
+        .join('\n');
+      const combined = historyBlock
+        ? `${systemPrompt}\n\nConversation history:\n${historyBlock}\n\n${userPrompt}`
+        : `${systemPrompt}\n\n${userPrompt}`;
       const result = await this.sdkClient.complete(combined, {
         temperature: 0.2,
         maxTokens: 1024,
@@ -203,23 +237,41 @@ export class LocalQvacPsyProvider implements QvacPsyProvider {
     }
 
     if (this.config.openAiCompatUrl) {
-      const endpoint = `${this.config.openAiCompatUrl.replace(/\/+$/, '')}/chat/completions`;
+      const normalizedUrl = this.config.openAiCompatUrl.replace(/\/+$/, '');
+      const endpoint = normalizedUrl.endsWith('/chat/completions')
+        ? normalizedUrl
+        : `${normalizedUrl}/chat/completions`;
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (this.config.apiKey) {
+        headers.Authorization = `Bearer ${this.config.apiKey}`;
+      }
+
+      const historyMessages = history.slice(-10).map((turn) => ({
+        role: turn.role,
+        content: turn.content,
+      }));
+
       const response = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           model: this.config.modelId,
           temperature: 0.2,
+          stream: false,
           messages: [
             { role: 'system', content: systemPrompt },
+            ...historyMessages,
             { role: 'user', content: userPrompt },
           ],
         }),
       });
 
       if (!response.ok) {
+        const errorText = (await response.text().catch(() => '')).slice(0, 240);
         throw new QvacUnavailableError(
-          `Local QVAC worker returned HTTP ${response.status} from ${endpoint}.`,
+          `QVAC OpenAI-compatible API returned HTTP ${response.status} from ${endpoint}${errorText ? `: ${errorText}` : '.'}`,
         );
       }
 
@@ -228,7 +280,7 @@ export class LocalQvacPsyProvider implements QvacPsyProvider {
       };
       const content = payload.choices?.[0]?.message?.content;
       if (!content) {
-        throw new QvacUnavailableError('Local QVAC worker returned an empty completion.');
+        throw new QvacUnavailableError('QVAC OpenAI-compatible API returned an empty completion.');
       }
       return content;
     }
@@ -309,6 +361,120 @@ export class LocalQvacPsyProvider implements QvacPsyProvider {
         local_inference_only: true,
         generated_at: new Date().toISOString(),
       },
+    };
+  }
+
+  async chatWithAligeo(input: AligeoChatRequest): Promise<AligeoChatResponse> {
+    const route = await routeAligeoIntent(input, this.config);
+    const routedInput = {
+      ...input,
+      tool_mode: route.tool_mode,
+      target_language: route.target_language ?? input.target_language,
+    };
+    const guardrail = evaluateAligeoGuardrails(routedInput);
+    const now = new Date().toISOString();
+
+    if (!guardrail.allowed) {
+      return {
+        assistant: 'Aligeo',
+        role: input.role,
+        tool_mode: guardrail.effectiveToolMode,
+        model_id: this.config.modelId,
+        runtime_mode: 'local',
+        reply: guardrail.refusalReply ?? 'Consulta fuera del alcance permitido para tu vista.',
+        suggested_actions: [],
+        guardrail_notice: guardrail.guardrailNotice,
+        session_id: input.session_id,
+        cached_turns: input.history.length,
+        routed_by: route.routed_by,
+        router_model: route.router_model,
+        routing_reason: route.reason,
+        provider_metadata: {
+          model_id: this.config.modelId,
+          tool_model: guardrail.toolModel,
+          runtime_mode: 'local',
+          local_inference_only: true,
+          generated_at: now,
+        },
+      };
+    }
+
+    const effectiveInput: AligeoChatRequest = {
+      ...routedInput,
+      tool_mode: guardrail.effectiveToolMode,
+    };
+
+    const rawText = await this.runLocalCompletion(
+      buildAligeoSystemPrompt(effectiveInput),
+      buildAligeoUserPrompt(effectiveInput),
+      effectiveInput.history,
+    );
+
+    let parsed: z.infer<typeof RawAligeoChatSchema>;
+    try {
+      parsed = RawAligeoChatSchema.parse(extractJsonObject(rawText));
+    } catch {
+      parsed = {
+        reply: rawText.replace(/<think>[\s\S]*?<\/think>/gi, '').trim() || 'Listo.',
+        suggested_actions: [],
+      };
+    }
+
+    const isDecisionTopic =
+      input.role === 'funcionario' &&
+      (guardrail.effectiveToolMode === 'decision_support' ||
+        /decisi[oó]n|evacuar|activar|aprobar|priorizar|qu[eé]\s+hacemos/i.test(input.message));
+
+    const guardrailNotice =
+      parsed.guardrail_notice ??
+      (isDecisionTopic
+        ? 'Apoyo a la decisión: los criterios mostrados son informativos; la decisión final corresponde al funcionario.'
+        : undefined);
+
+    return {
+      assistant: 'Aligeo',
+      role: input.role,
+      tool_mode: guardrail.effectiveToolMode,
+      model_id: this.config.modelId,
+      runtime_mode: 'local',
+      reply: parsed.reply,
+      suggested_actions: parsed.suggested_actions,
+      guardrail_notice: guardrailNotice,
+      session_id: input.session_id,
+      cached_turns: input.history.length + 2,
+      routed_by: route.routed_by,
+      router_model: route.router_model,
+      routing_reason: route.reason,
+      provider_metadata: {
+        model_id: this.config.modelId,
+        tool_model: resolveToolModel(guardrail.effectiveToolMode),
+        runtime_mode: 'local',
+        local_inference_only: true,
+        generated_at: now,
+      },
+    };
+  }
+
+  async translateWithPsy(input: AligeoTranslateRequest): Promise<AligeoTranslateResponse> {
+    const prompts = buildTranslatePsyPrompts(input);
+    const rawText = await this.runLocalCompletion(prompts.system, prompts.user);
+    let parsed: z.infer<typeof RawTranslatePsySchema>;
+    try {
+      parsed = RawTranslatePsySchema.parse(extractJsonObject(rawText));
+    } catch {
+      parsed = {
+        translated_text: rawText.replace(/<think>[\s\S]*?<\/think>/gi, '').trim(),
+        plain_language_note: 'Traducción generada con TranslatePsy.',
+      };
+    }
+    return {
+      tool: 'TranslatePsy',
+      model_id: this.config.modelId,
+      runtime_mode: 'local',
+      source_language: input.source_language,
+      target_language: input.target_language,
+      translated_text: parsed.translated_text,
+      plain_language_note: parsed.plain_language_note,
     };
   }
 

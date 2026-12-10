@@ -1,9 +1,14 @@
 import type {
   AiCraftAlertResponse,
   AiRiskBriefResponse,
+  AligeoChatResponse,
+  AligeoChatTurn,
+  AligeoToolMode,
+  AligeoTranslateResponse,
   AutoDispatchSummary,
   DataQualityReport,
   HazardFeatureCollection,
+  HistoricalEvent,
   NotificationRecord,
   RainAlertZone,
   RainfallWarning,
@@ -20,24 +25,59 @@ export const API_CONFIG = {
   notificationsUrl: (
     import.meta.env.VITE_NOTIFICATIONS_API_URL || 'http://localhost:8003'
   ).replace(/\/+$/, ''),
+  authUrl: (import.meta.env.VITE_AUTH_API_URL || 'http://localhost:8004').replace(/\/+$/, ''),
 };
 
+export interface AuthUser {
+  id: string;
+  email: string;
+  full_name: string;
+  role: 'equipo' | 'campo';
+}
+
+function normalizeAuthRole(raw: string): 'equipo' | 'campo' {
+  return raw === 'campo' ? 'campo' : 'equipo';
+}
+
 class HttpError extends Error {
-  constructor(readonly status: number) {
-    super(`HTTP ${status}`);
+  constructor(
+    readonly status: number,
+    readonly detail?: string
+  ) {
+    super(detail || `HTTP ${status}`);
   }
 }
 
-// Solo en memoria de esta pestaña; se envía únicamente a los servicios que la piden.
+const COOKIE_AUTH_SERVICES = [API_CONFIG.dataUrl, API_CONFIG.authUrl];
+// Solo en memoria cuando una familia entra con código de casa + clave.
 let accessKey = '';
 const SERVICIOS_CON_CLAVE = [API_CONFIG.dataUrl, API_CONFIG.notificationsUrl];
 
-async function fetchJson<T>(url: string, init?: RequestInit, timeoutMs = 2500): Promise<T> {
+async function tryRefreshSession(): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_CONFIG.authUrl}/api/v1/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function fetchJson<T>(
+  url: string,
+  init?: RequestInit,
+  timeoutMs = 2500,
+  allowRefresh = true
+): Promise<T> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  const usesCookies = COOKIE_AUTH_SERVICES.some((base) => url.startsWith(`${base}/`));
   try {
     const response = await fetch(url, {
       ...init,
+      ...(usesCookies ? { credentials: 'include' as const } : {}),
       signal: controller.signal,
       headers: {
         ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
@@ -45,8 +85,28 @@ async function fetchJson<T>(url: string, init?: RequestInit, timeoutMs = 2500): 
         ...(init?.headers ?? {}),
       },
     });
+    if (
+      response.status === 401 &&
+      allowRefresh &&
+      usesCookies &&
+      !url.includes('/api/v1/auth/login') &&
+      !url.includes('/api/v1/auth/register') &&
+      !url.includes('/api/v1/auth/refresh')
+    ) {
+      const refreshed = await tryRefreshSession();
+      if (refreshed) {
+        return fetchJson<T>(url, init, timeoutMs, false);
+      }
+    }
     if (!response.ok) {
-      throw new HttpError(response.status);
+      let detail: string | undefined;
+      try {
+        const errBody = (await response.json()) as { message?: string; detail?: string };
+        detail = errBody.message ?? errBody.detail;
+      } catch {
+        // ignore non-JSON error body
+      }
+      throw new HttpError(response.status, detail);
     }
     return (await response.json()) as T;
   } finally {
@@ -59,6 +119,7 @@ export async function checkAllServicesHealth(): Promise<ServiceHealth[]> {
     { name: 'Data Processing (PySpark)', url: API_CONFIG.dataUrl },
     { name: 'AI QVAC Psy', url: API_CONFIG.aiUrl },
     { name: 'Notifications (Email/SMS/WA)', url: API_CONFIG.notificationsUrl },
+    { name: 'Auth (JWT + Postgres + Redis)', url: API_CONFIG.authUrl },
   ];
 
   return Promise.all(
@@ -287,10 +348,38 @@ export async function fetchPreventionPlan(): Promise<PreventionPlan> {
   }
 }
 
-/** Devuelve el rol de la clave, o un error legible. */
-export async function login(key: string): Promise<{ role: Role } | { error: string }> {
-  // Las cabeceras solo aceptan letras simples; una clave con otras no puede ser válida
-  accessKey = key.replace(/[^\x20-\x7e]/g, '');
+/** Inicia sesión con correo y contraseña; el backend emite cookies HttpOnly (access + refresh). */
+export async function login(
+  email: string,
+  password: string
+): Promise<{ user: AuthUser; role: Role } | { error: string }> {
+  accessKey = '';
+  try {
+    const { user } = await fetchJson<{ user: { id: string; email: string; full_name: string; role: string } }>(
+      `${API_CONFIG.authUrl}/api/v1/auth/login`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      },
+      6000,
+      false
+    );
+    const normalizedRole = normalizeAuthRole(user.role);
+    return { user: { ...user, role: normalizedRole }, role: normalizedRole };
+  } catch (error) {
+    return {
+      error:
+        error instanceof HttpError && error.detail
+          ? error.detail
+          : 'No hay conexión con el servicio de autenticación.',
+    };
+  }
+}
+
+/** Inicia sesión como familia usando código de casa y clave familiar entregada por el equipo. */
+export async function loginFamily(house: string, key: string): Promise<{ role: Role } | { error: string }> {
+  const raw = `${house.trim()}:${key.trim()}`.replace(/[^\x20-\x7e]/g, '');
+  accessKey = raw;
   try {
     const { rol } = await fetchJson<{ rol: Role }>(`${API_CONFIG.dataUrl}/api/v1/session`);
     return { role: rol };
@@ -305,8 +394,65 @@ export async function login(key: string): Promise<{ role: Role } | { error: stri
   }
 }
 
-export function logout(): void {
+/** Registra un nuevo usuario (bcrypt en PostgreSQL + cookies HttpOnly + caché Redis). */
+export async function registerUser(payload: {
+  email: string;
+  password: string;
+  full_name: string;
+  role: 'equipo' | 'campo';
+}): Promise<{ user: AuthUser; role: Role } | { error: string }> {
   accessKey = '';
+  try {
+    const apiRole = payload.role === 'equipo' ? 'funcionario' : 'campo';
+    const { user } = await fetchJson<{ user: { id: string; email: string; full_name: string; role: string } }>(
+      `${API_CONFIG.authUrl}/api/v1/auth/register`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ ...payload, role: apiRole }),
+      },
+      6000,
+      false
+    );
+    const normalizedRole = normalizeAuthRole(user.role);
+    return { user: { ...user, role: normalizedRole }, role: normalizedRole };
+  } catch (error) {
+    return {
+      error:
+        error instanceof HttpError && error.detail
+          ? error.detail
+          : 'No se pudo completar el registro.',
+    };
+  }
+}
+
+/** Verifica si existe una sesión activa vía cookie HttpOnly (y rota token si expiró). */
+export async function checkSession(): Promise<AuthUser | null> {
+  try {
+    const { user } = await fetchJson<{ user: { id: string; email: string; full_name: string; role: string } }>(
+      `${API_CONFIG.authUrl}/api/v1/auth/me`,
+      undefined,
+      4000,
+      true
+    );
+    return { ...user, role: normalizeAuthRole(user.role) };
+  } catch {
+    return null;
+  }
+}
+
+/** Cierra sesión revocando tokens en Redis y limpiando las cookies HttpOnly. */
+export async function logout(): Promise<void> {
+  accessKey = '';
+  try {
+    await fetchJson<{ status: string }>(
+      `${API_CONFIG.authUrl}/api/v1/auth/logout`,
+      { method: 'POST' },
+      4000,
+      false
+    );
+  } catch {
+    // Si el servidor no responde, igual limpiamos el estado local.
+  }
 }
 
 export async function fetchPublicProperty(
@@ -352,7 +498,7 @@ export async function requestAiRiskBrief(payload: {
         language: 'es',
       }),
     },
-    4000
+    45000
   );
   return {
     source: 'live',
@@ -391,7 +537,7 @@ export async function requestAiCraftAlert(payload: {
         action_instructions: `Desplazarse con calma al punto de encuentro comunitario de ${payload.nombre_zona}.`,
       }),
     },
-    4000
+    45000
   );
   return {
     source: 'live',
@@ -523,3 +669,94 @@ export const fetchAlerts = (): Promise<EmergencyAlert[]> => fetchJson<EmergencyA
 
 export const resolveAlert = (id: string): Promise<boolean> =>
   succeeds(send('POST', `/alerts/${encodeURIComponent(id)}/resolve`));
+
+/** Historial de eventos y catástrofes (solo disponible para equipo/funcionarios). */
+export async function fetchHistoricalEvents(idZona?: string): Promise<HistoricalEvent[]> {
+  const query = idZona ? `?id_zona=${encodeURIComponent(idZona)}` : '';
+  const res = await fetchJson<{ total: number; events: HistoricalEvent[] }>(
+    `${API_CONFIG.dataUrl}/api/v1/historical-events${query}`,
+    undefined,
+    6000
+  );
+  return Array.isArray(res.events) ? res.events : [];
+}
+
+/** Envía una consulta a Aligeo (QVAC Psy + caché de conversación). */
+export async function sendAligeoChat(payload: {
+  session_id: string;
+  role: 'publico' | 'campo' | 'funcionario';
+  message: string;
+  tool_mode: AligeoToolMode;
+  target_language?: string;
+  history: AligeoChatTurn[];
+  context: Record<string, unknown>;
+}): Promise<AligeoChatResponse> {
+  return fetchJson<AligeoChatResponse>(
+    `${API_CONFIG.aiUrl}/api/v1/aligeo/chat`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        session_id: payload.session_id,
+        role: payload.role,
+        message: payload.message,
+        tool_mode: payload.tool_mode,
+        target_language: payload.target_language,
+        history: payload.history.slice(-16).map((t) => ({
+          role: t.role,
+          content: t.content,
+          tool_mode: t.tool_mode,
+          timestamp: t.timestamp,
+        })),
+        context: payload.context,
+      }),
+    },
+    45000
+  );
+}
+
+export async function clearAligeoServerHistory(
+  role: 'publico' | 'campo' | 'funcionario',
+  sessionId: string
+): Promise<void> {
+  try {
+    await fetchJson<{ cleared: boolean }>(
+      `${API_CONFIG.aiUrl}/api/v1/aligeo/history/${encodeURIComponent(role)}/${encodeURIComponent(sessionId)}`,
+      { method: 'DELETE' },
+      3000
+    );
+  } catch {
+    // Si falla el servidor, la caché local ya se limpia.
+  }
+}
+
+export async function translateWithPsy(payload: {
+  role: 'publico' | 'campo';
+  text: string;
+  target_language: string;
+}): Promise<AligeoTranslateResponse> {
+  return fetchJson<AligeoTranslateResponse>(
+    `${API_CONFIG.aiUrl}/api/v1/aligeo/translate`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    30000
+  );
+}
+
+export async function transcribeWithPsy(payload: {
+  role: 'publico' | 'campo' | 'funcionario';
+  language?: string;
+  transcript_hint?: string;
+  audio_base64?: string;
+  mime_type?: string;
+}): Promise<{ transcript: string; source: string }> {
+  return fetchJson<{ transcript: string; source: string }>(
+    `${API_CONFIG.aiUrl}/api/v1/aligeo/transcribe`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    20000
+  );
+}

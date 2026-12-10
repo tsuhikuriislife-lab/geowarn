@@ -315,6 +315,101 @@ export interface CraftMessageResponse {
 }
 
 // ---------------------------------------------------------------------------
+// Aligeo Role-Aware Assistant, TranslatePsy, MedPsy & TranscribePsy (STT)
+// ---------------------------------------------------------------------------
+
+export const AligeoRoleSchema = z.enum(['publico', 'campo', 'funcionario']);
+export type AligeoRole = z.infer<typeof AligeoRoleSchema>;
+
+export const AligeoToolModeSchema = z.enum([
+  'auto',
+  'general',
+  'medpsy',
+  'translatepsy',
+  'decision_support',
+]);
+export type AligeoToolMode = z.infer<typeof AligeoToolModeSchema>;
+export type ResolvedAligeoToolMode = Exclude<AligeoToolMode, 'auto'>;
+
+export const AligeoChatMessageSchema = z.object({
+  role: z.enum(['user', 'assistant']),
+  content: z.string().min(1).max(4000),
+  tool_mode: AligeoToolModeSchema.optional(),
+  timestamp: z.string().optional(),
+});
+export type AligeoChatMessage = z.infer<typeof AligeoChatMessageSchema>;
+
+export const AligeoChatRequestSchema = z.object({
+  session_id: z.string().min(1).max(120),
+  role: AligeoRoleSchema,
+  message: z.string().trim().min(1, 'El mensaje es obligatorio').max(2000),
+  tool_mode: AligeoToolModeSchema.default('auto'),
+  target_language: z.string().trim().max(40).optional(),
+  history: z.array(AligeoChatMessageSchema).max(24).default([]),
+  context: z.record(z.unknown()).default({}),
+});
+export type AligeoChatRequest = z.infer<typeof AligeoChatRequestSchema>;
+
+export interface AligeoChatResponse {
+  assistant: 'Aligeo';
+  role: AligeoRole;
+  tool_mode: ResolvedAligeoToolMode;
+  model_id: string;
+  runtime_mode: QvacRuntimeMode;
+  reply: string;
+  suggested_actions: string[];
+  guardrail_notice?: string;
+  session_id: string;
+  cached_turns: number;
+  routed_by?: 'lightweight-llm' | 'lightweight-classifier' | 'explicit-tool';
+  router_model?: string;
+  routing_reason?: string;
+  provider_metadata: {
+    model_id: string;
+    tool_model: 'BotPsy' | 'MedPsy' | 'TranslatePsy';
+    runtime_mode: QvacRuntimeMode;
+    local_inference_only: boolean;
+    generated_at: string;
+  };
+}
+
+export const AligeoTranslateRequestSchema = z.object({
+  role: z.enum(['publico', 'campo']),
+  text: z.string().trim().min(1, 'El texto a traducir es obligatorio').max(3000),
+  source_language: z.string().trim().default('auto'),
+  target_language: z.string().trim().min(2).max(40),
+});
+export type AligeoTranslateRequest = z.infer<typeof AligeoTranslateRequestSchema>;
+
+export interface AligeoTranslateResponse {
+  tool: 'TranslatePsy';
+  model_id: string;
+  runtime_mode: QvacRuntimeMode;
+  source_language: string;
+  target_language: string;
+  translated_text: string;
+  plain_language_note: string;
+}
+
+export const AligeoTranscribeRequestSchema = z.object({
+  role: AligeoRoleSchema,
+  language: z.string().trim().default('es-CO'),
+  transcript_hint: z.string().trim().max(2000).optional(),
+  audio_base64: z.string().max(4_000_000).optional(),
+  mime_type: z.string().trim().max(80).optional(),
+});
+export type AligeoTranscribeRequest = z.infer<typeof AligeoTranscribeRequestSchema>;
+
+export interface AligeoTranscribeResponse {
+  tool: 'TranscribePsy';
+  model_id: string;
+  runtime_mode: QvacRuntimeMode;
+  language: string;
+  transcript: string;
+  source: 'qvac-transcribepsy' | 'client-speech-fallback';
+}
+
+// ---------------------------------------------------------------------------
 // QvacPsyProvider Interface
 // ---------------------------------------------------------------------------
 
@@ -325,5 +420,7 @@ export interface QvacPsyProvider {
   listModels(): Promise<QvacPsyModelInfo[]>;
   generateRiskBrief(input: RiskBriefRequest): Promise<RiskBriefResponse>;
   craftAlertMessage(input: CraftMessageRequest): Promise<CraftMessageResponse>;
+  chatWithAligeo(input: AligeoChatRequest): Promise<AligeoChatResponse>;
+  translateWithPsy(input: AligeoTranslateRequest): Promise<AligeoTranslateResponse>;
   shutdown(): Promise<void>;
 }

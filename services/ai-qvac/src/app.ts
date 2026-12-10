@@ -1,15 +1,21 @@
 import cors from 'cors';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { ZodError } from 'zod';
+import { InMemoryChatCache, type ChatCache } from './cache/chatCache.js';
 import type { AppConfig } from './config.js';
 import { QvacUnavailableError } from './providers/localQvacProvider.js';
 import { createAlertsRouter } from './routes/alerts.js';
+import { createAligeoRouter } from './routes/aligeo.js';
 import { createAnalyzeRouter } from './routes/analyze.js';
 import { createHealthRouter } from './routes/health.js';
 import { createModelsRouter } from './routes/models.js';
 import type { QvacPsyProvider } from './types/qvac.js';
 
-export function createApp(provider: QvacPsyProvider, config: AppConfig): Express {
+export function createApp(
+  provider: QvacPsyProvider,
+  config: AppConfig,
+  chatCache: ChatCache = new InMemoryChatCache(),
+): Express {
   const app = express();
 
   app.use(
@@ -17,12 +23,13 @@ export function createApp(provider: QvacPsyProvider, config: AppConfig): Express
       origin: config.corsOrigins.includes('*') ? true : config.corsOrigins,
     }),
   );
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '5mb' }));
 
   app.use(createHealthRouter(provider));
   app.use(createModelsRouter(provider));
   app.use(createAnalyzeRouter(provider));
   app.use(createAlertsRouter(provider));
+  app.use(createAligeoRouter(provider, chatCache, config));
 
   app.use((_req, res) => {
     res.status(404).json({

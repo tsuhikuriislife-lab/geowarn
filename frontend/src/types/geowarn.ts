@@ -184,3 +184,65 @@ export interface AutoDispatchSummary {
   escalated_field_visit: number;
   failed: number;
 }
+
+export interface HistoricalEvent {
+  id_evento: string;
+  fecha: string;
+  tipo_evento: string;
+  id_zona: string;
+  barrio: string;
+  lluvia_mm_24h: number;
+  viviendas_afectadas: number;
+  viviendas_destruidas: number;
+  personas_afectadas: number;
+  personas_heridas: number;
+  atendido_por: string;
+}
+
+export type AligeoToolMode = 'auto' | 'general' | 'medpsy' | 'translatepsy' | 'decision_support';
+
+export interface AligeoChatTurn {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  tool_mode?: AligeoToolMode;
+  tool_model?: 'BotPsy' | 'MedPsy' | 'TranslatePsy';
+  routed_by?: string;
+  routing_reason?: string;
+  guardrail_notice?: string;
+  suggested_actions?: string[];
+  timestamp: string;
+}
+
+export interface AligeoChatResponse {
+  assistant: 'Aligeo';
+  role: 'publico' | 'campo' | 'funcionario';
+  tool_mode: Exclude<AligeoToolMode, 'auto'>;
+  model_id: string;
+  runtime_mode: 'stub' | 'local';
+  reply: string;
+  suggested_actions: string[];
+  guardrail_notice?: string;
+  session_id: string;
+  cached_turns: number;
+  routed_by?: string;
+  router_model?: string;
+  routing_reason?: string;
+  provider_metadata: {
+    model_id: string;
+    tool_model: 'BotPsy' | 'MedPsy' | 'TranslatePsy';
+    runtime_mode: 'stub' | 'local';
+    local_inference_only: boolean;
+    generated_at: string;
+  };
+}
+
+export interface AligeoTranslateResponse {
+  tool: 'TranslatePsy';
+  model_id: string;
+  runtime_mode: 'stub' | 'local';
+  source_language: string;
+  target_language: string;
+  translated_text: string;
+  plain_language_note: string;
+}

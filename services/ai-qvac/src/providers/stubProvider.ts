@@ -1,5 +1,9 @@
 import type { AppConfig } from '../config.js';
 import type {
+  AligeoChatRequest,
+  AligeoChatResponse,
+  AligeoTranslateRequest,
+  AligeoTranslateResponse,
   CraftMessageRequest,
   CraftMessageResponse,
   QvacProviderStatus,
@@ -9,6 +13,12 @@ import type {
   RiskBriefResponse,
   RiskRecommendation,
 } from '../types/qvac.js';
+import {
+  evaluateAligeoGuardrails,
+  resolveToolModel,
+  sanitizeContextForRole,
+} from './aligeoGuardrails.js';
+import { routeAligeoIntent } from './aligeoRouter.js';
 
 const HAZARD_LABELS_ES: Record<RiskBriefRequest['hazard_metrics']['hazard_type'], string> = {
   inundacion: 'inundación por desbordamiento',
@@ -455,6 +465,242 @@ export class StubQvacPsyProvider implements QvacPsyProvider {
         local_inference_only: true,
         generated_at: new Date().toISOString(),
       },
+    };
+  }
+
+  async chatWithAligeo(input: AligeoChatRequest): Promise<AligeoChatResponse> {
+    const route = await routeAligeoIntent(input, this.config);
+    const routedInput = {
+      ...input,
+      tool_mode: route.tool_mode,
+      target_language: route.target_language ?? input.target_language,
+    };
+    const guardrail = evaluateAligeoGuardrails(routedInput);
+    const now = new Date().toISOString();
+
+    if (!guardrail.allowed) {
+      return {
+        assistant: 'Aligeo',
+        role: input.role,
+        tool_mode: guardrail.effectiveToolMode,
+        model_id: this.config.modelId,
+        runtime_mode: 'stub',
+        reply: guardrail.refusalReply ?? 'Consulta fuera del alcance permitido para tu vista.',
+        suggested_actions: [],
+        guardrail_notice: guardrail.guardrailNotice,
+        session_id: input.session_id,
+        cached_turns: input.history.length,
+        routed_by: route.routed_by,
+        router_model: route.router_model,
+        routing_reason: route.reason,
+        provider_metadata: {
+          model_id: this.config.modelId,
+          tool_model: guardrail.toolModel,
+          runtime_mode: 'stub',
+          local_inference_only: true,
+          generated_at: now,
+        },
+      };
+    }
+
+    const effectiveMode = guardrail.effectiveToolMode;
+    const safeCtx = sanitizeContextForRole(input.role, input.context);
+    const msg = input.message.toLowerCase();
+    const priorNote =
+      input.history.length > 0
+        ? ` (Continuando el contexto de tus ${input.history.length} mensajes previos en caché.)`
+        : '';
+
+    let reply = '';
+    let suggestedActions: string[] = [];
+    let guardrailNotice: string | undefined;
+
+    if (effectiveMode === 'translatepsy') {
+      const translated = await this.translateWithPsy({
+        role: input.role === 'campo' ? 'campo' : 'publico',
+        text: input.message,
+        source_language: 'auto',
+        target_language: routedInput.target_language || 'en',
+      });
+      reply = `🌐 **TranslatePsy (${translated.target_language}):**\n${translated.translated_text}\n\n_${translated.plain_language_note}_`;
+      suggestedActions = ['Traducir otro mensaje', 'Volver al modo general'];
+    } else if (effectiveMode === 'medpsy') {
+      if (msg.includes('herida') || msg.includes('sangr') || msg.includes('golpe')) {
+        reply =
+          '🩺 **MedPsy — Primeros auxilios (heridas/golpes):**\n1. Mantén la calma y lava tus manos o usa guantes si hay.\n2. Presiona la herida suavemente con gasa o tela limpia durante 5-10 minutos.\n3. No retires objetos incrustados ni apliques sustancias caseras.\n4. Si el sangrado no cede, hay mareo o fractura, llama de inmediato al **123** o línea **144**.' +
+          priorNote;
+      } else if (msg.includes('humo') || msg.includes('respir') || msg.includes('asma')) {
+        reply =
+          '🩺 **MedPsy — Inhalación de humo o dificultad respiratoria:**\n1. Aléjate del humo hacia un lugar ventilado y cubre nariz y boca con un paño húmedo.\n2. Si la persona usa inhalador, ayúdale a tenerlo a mano y siéntala erguida.\n3. Ante labios morados, silbido fuerte o confusión, llama de inmediato al **123**.' +
+          priorNote;
+      } else {
+        reply =
+          '🩺 **MedPsy — Orientación médica preventiva:**\nEstoy listo para darte primeros auxilios calmados en caso de emergencia (heridas, agua contaminada, hipotermia, inhalación de humo, crisis de ansiedad o manejo de medicamentos/oxígeno para adultos mayores y personas con discapacidad). Cuéntame qué síntoma o situación ocurre.\n\n⚠️ *Orientación inicial de primeros auxilios; ante urgencia vital llama al **123** o **144**.*' +
+          priorNote;
+      }
+      suggestedActions = [
+        '¿Qué hacer ante crisis de ansiedad o pánico?',
+        'Cuidados de medicamentos en evacuación',
+      ];
+    } else if (input.role === 'funcionario') {
+      const zone = safeCtx.selected_zone as Record<string, unknown> | undefined;
+      const hist = Array.isArray(safeCtx.historical_events)
+        ? (safeCtx.historical_events as Array<Record<string, unknown>>)
+        : [];
+      const rain = Array.isArray(safeCtx.rainfall_stations)
+        ? (safeCtx.rainfall_stations as Array<Record<string, unknown>>)
+        : [];
+
+      if (effectiveMode === 'decision_support' || /decisi[oó]n|evacuar|activar|aprobar|priorizar/.test(msg)) {
+        const alertStations = rain.filter((s) => s.estado !== 'normal');
+        reply =
+          `🧭 **Apoyo a la decisión (sin emitir orden automática):**\n` +
+          `Para evaluar esta situación, ten en cuenta las siguientes variables actuales:\n` +
+          `• **Zona en foco:** ${zone ? `${String(zone.id_zona ?? '')} · ${String(zone.nombre_zona ?? '')} (${String(zone.nivel_zona ?? 'N/D')})` : 'ninguna zona seleccionada en el mapa'}.\n` +
+          `• **Estaciones pluviométricas fuera de normal:** ${alertStations.length} (${alertStations.map((s) => `${String(s.id_estacion)}: ${String(s.max_lluvia_mm_h)}/${String(s.umbral_alerta_mm_h)} mm/h`).join('; ') || 'todas en rango normal'}).\n` +
+          `• **Eventos históricos registrados en contexto:** ${hist.length} registros.\n` +
+          `• **Criterios a ponderar:** población vulnerable (menores <5, adultos mayores, discapacidad), construcciones 2026 sin visita técnica y capacidad de albergue/ruta.\n\n` +
+          `⚖️ *Aligeo te entrega variables y escenarios de apoyo; la decisión operativa final corresponde exclusivamente al funcionario.*` +
+          priorNote;
+        guardrailNotice =
+          'Apoyo a la decisión: Aligeo no toma ni impone decisiones por sí solo.';
+      } else if (/hist[oó]r|cat[aá]strof|evento/.test(msg)) {
+        const sample = hist.slice(0, 3).map(
+          (e) =>
+            `• ${String(e.fecha ?? '')} · **${String(e.tipo_evento ?? '')}** en ${String(e.barrio ?? e.id_zona ?? '')} (${String(e.viviendas_afectadas ?? 0)} viviendas afectadas, ${String(e.lluvia_mm_24h ?? 0)} mm/24h)`,
+        );
+        reply =
+          `📚 **Historial de catástrofes:**\nHay **${hist.length}** eventos relevantes en tu contexto actual.` +
+          (sample.length ? `\n${sample.join('\n')}` : '\nIndícame una zona (ej. ZI-01) para filtrar su historial.') +
+          priorNote;
+      } else {
+        reply =
+          `👋 Hola, soy **Aligeo (Vista Funcionario)**. Puedo ayudarte a:\n` +
+          `1. **Navegar GeoWarn:** pestañas *Zonas*, *Plan* (prioridad y costos), *Casas* (910 inmuebles con filtros) y *Datos* (auditoría PySpark, lluvia, QVAC Psy y Mailpit).\n` +
+          `2. **Consultar inmuebles, zonas e historial de catástrofes** (140 eventos 2015-2026).\n` +
+          `3. **Apoyo a decisiones:** analizar variables de alerta y pros/contras sin decidir por ti.` +
+          priorNote;
+      }
+      suggestedActions = [
+        'Muéstrame variables para decidir sobre la zona actual',
+        '¿Qué eventos históricos hay en esta zona?',
+        '¿Cómo navego por la pestaña Datos?',
+      ];
+    } else if (input.role === 'campo') {
+      const selectedHouse = safeCtx.selected_house as Record<string, unknown> | undefined;
+      if (/discapacid|movilidad|silla|sord|cieg|autis/.test(msg)) {
+        reply =
+          `♿ **Guía de atención a personas con discapacidad en campo:**\n` +
+          `• **Movilidad reducida:** verifica ancho de salida, escalones sin rampa y coordina apoyo de traslado antes de lluvias fuertes.\n` +
+          `• **Discapacidad visual:** descríbete por nombre y explica cada paso de la ruta segura con referencias táctiles.\n` +
+          `• **Discapacidad auditiva:** usa frases escritas cortas, señas claras o alertas visuales/vibración en WhatsApp/SMS.\n` +
+          `• **Cognitiva/psicosocial:** habla pausado, una instrucción a la vez y verifica cuidador asignado.` +
+          priorNote;
+      } else if (/record|revisi[oó]n|checklist|visita/.test(msg)) {
+        reply =
+          `📋 **Recordatorio para tus revisiones de campo:**\n` +
+          `1. Prioriza casas marcadas como *sin visita técnica* o con medida *vigilar*.\n` +
+          `2. Verifica grietas estructurales, cercanía a cauce o talud y drenajes tapados.\n` +
+          `3. Confirma contacto de emergencia, medicamentos esenciales y ruta al punto de encuentro.\n` +
+          `4. Guarda la visita en la ficha de la casa y exporta el CSV al finalizar tu recorrido.` +
+          priorNote;
+      } else {
+        reply =
+          `🛠️ Hola, soy **Aligeo (Equipo de Campo)**.` +
+          (selectedHouse
+            ? ` Tienes seleccionada la casa **${String(selectedHouse.id_inmueble ?? '')}** en **${String(selectedHouse.barrio ?? '')}** (riesgo ${String(selectedHouse.nivel_riesgo ?? '')}, medida: ${String(selectedHouse.medida ?? '')}).`
+            : ' Selecciona una casa en «Visitas» o dime una zona/duda.') +
+          ` Puedo recordarte el checklist de revisión, resolver dudas sobre discapacidades, usar **TranslatePsy** o **MedPsy**.` +
+          priorNote;
+      }
+      suggestedActions = [
+        'Checklist rápido para la visita técnica',
+        '¿Cómo atender a una persona con discapacidad visual o movilidad reducida?',
+        'Traducir instrucciones con TranslatePsy',
+      ];
+    } else {
+      // publico
+      const ownProp = safeCtx.public_property as Record<string, unknown> | null;
+      const ownZone = safeCtx.selected_zone as Record<string, unknown> | null;
+      if (/emergencia|qu[eé]\s+hago|evacu|lluvia|inund|desliz|incendio/.test(msg)) {
+        reply =
+          `🚨 **Consejos en caso de emergencia:**\n` +
+          `1. Mantén la calma y ten lista la maleta con documentos, agua, linterna y medicamentos.\n` +
+          `2. Desconecta energía y gas si entra agua o hay riesgo estructural.\n` +
+          `3. Nunca cruces corrientes de agua a pie ni en vehículo.\n` +
+          `4. Dirígete al punto de encuentro comunitario y llama gratis al **123** o **144** si necesitas ayuda.` +
+          priorNote;
+      } else if (ownProp) {
+        reply =
+          `🏠 **Tu inmueble ${String(ownProp.id_inmueble)}:** está en la zona **${String(ownProp.nombre_zona)}** con amenaza de **${String(ownProp.tipo_amenaza)}** y nivel de riesgo **${String(ownProp.nivel_riesgo)}**.` +
+          (Array.isArray(ownProp.que_hacer) && ownProp.que_hacer.length > 0
+            ? `\n\n**Recomendaciones:**\n• ${(ownProp.que_hacer as string[]).join('\n• ')}`
+            : '') +
+          priorNote;
+      } else {
+        reply =
+          `👋 Hola, soy **Aligeo**. Puedo ayudarte con **consejos de emergencia**, **primeros auxilios (MedPsy)**, **traducción (TranslatePsy)** y con la **zona afectada**` +
+          (ownZone ? ` (${String(ownZone.nombre_zona ?? ownZone.id_zona)})` : '') +
+          `. Para preguntarme sobre tu propio inmueble, consúltalo primero en la pestaña **«Mi casa»**.` +
+          priorNote;
+      }
+      suggestedActions = [
+        '¿Qué hacer en caso de emergencia?',
+        'Necesito orientación médica (MedPsy)',
+        'Traducir recomendaciones al inglés (TranslatePsy)',
+      ];
+    }
+
+    return {
+      assistant: 'Aligeo',
+      role: input.role,
+      tool_mode: effectiveMode,
+      model_id: this.config.modelId,
+      runtime_mode: 'stub',
+      reply,
+      suggested_actions: suggestedActions,
+      guardrail_notice: guardrailNotice,
+      session_id: input.session_id,
+      cached_turns: input.history.length + 2,
+      routed_by: route.routed_by,
+      router_model: route.router_model,
+      routing_reason: route.reason,
+      provider_metadata: {
+        model_id: this.config.modelId,
+        tool_model: resolveToolModel(effectiveMode),
+        runtime_mode: 'stub',
+        local_inference_only: true,
+        generated_at: now,
+      },
+    };
+  }
+
+  async translateWithPsy(input: AligeoTranslateRequest): Promise<AligeoTranslateResponse> {
+    const target = input.target_language.toLowerCase();
+    let translated = input.text;
+    let note = `Traducción de cortesía con TranslatePsy hacia "${input.target_language}" (modo stub).`;
+
+    if (target === 'en' || target === 'english' || target === 'ingles') {
+      translated = `[EN - TranslatePsy] ${input.text
+        .replace(/mantenga la calma/gi, 'stay calm')
+        .replace(/evacu[eé]/gi, 'evacuate safely')
+        .replace(/alerta preventiva/gi, 'preventive alert')}`;
+      note = 'Adapted with calm, plain-language emergency phrasing (TranslatePsy).';
+    } else if (target === 'lectura_facil') {
+      translated = `[Lectura fácil] ${input.text.replace(/[;:]/g, '. ').trim()}`;
+      note = 'Versión en frases cortas y lenguaje sencillo (Lectura fácil).';
+    } else {
+      translated = `[${input.target_language.toUpperCase()} - TranslatePsy] ${input.text}`;
+    }
+
+    return {
+      tool: 'TranslatePsy',
+      model_id: this.config.modelId,
+      runtime_mode: 'stub',
+      source_language: input.source_language,
+      target_language: input.target_language,
+      translated_text: translated,
+      plain_language_note: note,
     };
   }
 

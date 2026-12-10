@@ -8,7 +8,8 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+import httpx
+from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
@@ -95,8 +96,33 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         return state
 
-    def _identify(key: str | None) -> tuple[Rol, str | None] | None:
+    def _role_from_cookie(access_token: str | None) -> Rol | None:
+        if not access_token or not cfg.auth_service_url:
+            return None
+        try:
+            response = httpx.get(
+                f"{cfg.auth_service_url}/api/v1/auth/me",
+                cookies={"geowarn_access_token": access_token},
+                timeout=2.0,
+            )
+            if response.status_code != 200:
+                return None
+            raw_role = response.json().get("user", {}).get("role")
+            normalized = "equipo" if raw_role == "funcionario" else raw_role
+            if normalized in {"equipo", "campo"}:
+                return normalized  # type: ignore[return-value]
+        except Exception:
+            logger.warning("Could not verify access cookie against %s", cfg.auth_service_url)
+        return None
+
+    def _identify(
+        key: str | None,
+        access_token: str | None = None,
+    ) -> tuple[Rol, str | None] | None:
         """Quién es: su rol y, si es una familia, su casa."""
+        cookie_role = _role_from_cookie(access_token)
+        if cookie_role is not None:
+            return cookie_role, None
         if not key:
             return None
         for role, expected in cfg.access_keys.items():
@@ -111,10 +137,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     def _require_identity(
         x_geowarn_key: str | None = Header(default=None),
+        geowarn_access_token: str | None = Cookie(default=None),
     ) -> tuple[Rol, str | None]:
-        identity = _identify(x_geowarn_key)
+        identity = _identify(x_geowarn_key, geowarn_access_token)
         if identity is None:
-            raise HTTPException(status_code=401, detail="Se necesita una clave de acceso válida.")
+            raise HTTPException(status_code=401, detail="Se necesita una sesión o clave válida.")
         return identity
 
     def _require_crew(identity: tuple[Rol, str | None] = Depends(_require_identity)) -> Rol:
@@ -211,14 +238,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         id_zona: str | None = Query(default=None),
         barrio: str | None = Query(default=None),
         x_geowarn_key: str | None = Header(default=None),
+        geowarn_access_token: str | None = Cookie(default=None),
     ) -> RiskSummaryResponse:
         loaded = _require_loaded()
         assert loaded.dataset is not None and loaded.enriched_properties is not None
         if not any((tipo_amenaza, nivel_riesgo, id_zona, barrio)):
             assert loaded.risk_summary is not None
             return loaded.risk_summary
-        # Combinar filtros puede aislar una sola vivienda, así que exige clave.
-        if _identify(x_geowarn_key) != ("equipo", None):
+        # Combinar filtros puede aislar una sola vivienda, así que exige sesión o clave del equipo.
+        if _identify(x_geowarn_key, geowarn_access_token) != ("equipo", None):
             raise HTTPException(status_code=401, detail="Filtrar requiere la clave del equipo.")
         filtered = filter_enriched_properties(
             loaded.enriched_properties,
@@ -321,6 +349,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return found
 
     app.include_router(build_records_router(store, _require_loaded, _identify))
+
+    @app.get(
+        "/api/v1/historical-events",
+        tags=["audit"],
+        dependencies=[Depends(_require_staff)],
+    )
+    def get_historical_events(
+        id_zona: str | None = Query(default=None),
+        tipo_evento: str | None = Query(default=None),
+        limit: int = Query(default=140, ge=1, le=500),
+    ) -> dict[str, Any]:
+        """Historial de emergencias y catástrofes (2015-2026) solo para funcionarios."""
+        loaded = _require_loaded()
+        assert loaded.dataset is not None
+        events = loaded.dataset.eventos_historicos
+        if id_zona:
+            wanted_zone = id_zona.strip().upper()
+            events = [e for e in events if str(e.get("id_zona", "")).upper() == wanted_zone]
+        if tipo_evento:
+            wanted_type = tipo_evento.strip().lower()
+            events = [e for e in events if wanted_type in str(e.get("tipo_evento", "")).lower()]
+        ordered = sorted(events, key=lambda e: str(e.get("fecha", "")), reverse=True)
+        return {
+            "total": len(ordered),
+            "events": ordered[:limit],
+        }
     return app
 
 

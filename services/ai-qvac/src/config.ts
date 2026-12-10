@@ -8,6 +8,8 @@ export interface AppConfig {
   port: number;
   logLevel: string;
   corsOrigins: string[];
+  redisUrl?: string;
+  chatCacheTtlSeconds: number;
   qvac: {
     runtimeMode: QvacRuntimeMode;
     modelId: string;
@@ -16,6 +18,9 @@ export interface AppConfig {
     turboQuantMode: QvacTurboQuantMode;
     contextWindow: number;
     openAiCompatUrl?: string;
+    routerUrl?: string;
+    routerModelId: string;
+    apiKey?: string;
   };
 }
 
@@ -61,19 +66,27 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     .filter(Boolean);
 
   const openAiCompatUrl = env.QVAC_OPENAI_COMPAT_URL?.trim() || undefined;
+  const routerUrl = env.QVAC_ROUTER_URL?.trim() || undefined;
+  const apiKey = env.QVAC_API_KEY?.trim() || undefined;
+  const modelId = (env.QVAC_MODEL_ID ?? 'qvac-psy').trim() || 'qvac-psy';
 
   return {
     port: parsePositiveInt(env.PORT, 8002),
     logLevel: (env.LOG_LEVEL ?? 'INFO').trim().toUpperCase(),
     corsOrigins,
+    redisUrl: env.REDIS_URL?.trim() || undefined,
+    chatCacheTtlSeconds: parsePositiveInt(env.CHAT_CACHE_TTL_SECONDS, 86400),
     qvac: {
       runtimeMode,
-      modelId: (env.QVAC_MODEL_ID ?? 'qvac-psy').trim() || 'qvac-psy',
+      modelId,
       modelPath: (env.QVAC_MODEL_PATH ?? '/models/qvac-psy').trim() || '/models/qvac-psy',
       fabricBackend,
       turboQuantMode,
       contextWindow: parsePositiveInt(env.QVAC_CONTEXT_WINDOW, 8192),
       openAiCompatUrl,
+      routerUrl,
+      routerModelId: (env.QVAC_ROUTER_MODEL_ID ?? 'qvac-botpsy-800m').trim() || modelId,
+      apiKey,
     },
   };
 }

@@ -24,6 +24,7 @@ services:
       SAMPLES_DIR: /data/samples
       GEOWARN_KEYS: "${GEOWARN_KEYS:-}"
       GEOWARN_DB: /data/registros/geowarn.db
+      AUTH_SERVICE_URL: "${AUTH_SERVICE_URL:-http://auth:8004}"
       SPARK_MASTER: "${SPARK_MASTER:-local[*]}"
       SPARK_APP_NAME: "${SPARK_APP_NAME:-GeoWarnDataProcessing}"
       CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}"
@@ -47,8 +48,16 @@ services:
       QVAC_RUNTIME_MODE: "${QVAC_RUNTIME_MODE:-stub}"
       QVAC_MODEL_ID: "${QVAC_MODEL_ID:-qvac-psy}"
       QVAC_MODEL_PATH: "${QVAC_MODEL_PATH:-/models/qvac-psy}"
+      QVAC_OPENAI_COMPAT_URL: "${QVAC_OPENAI_COMPAT_URL:-}"
+      QVAC_ROUTER_URL: "${QVAC_ROUTER_URL:-}"
+      QVAC_ROUTER_MODEL_ID: "${QVAC_ROUTER_MODEL_ID:-qvac-botpsy-800m}"
+      QVAC_API_KEY: "${QVAC_API_KEY:-}"
+      REDIS_URL: "redis://redis:6379"
       CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}"
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+    depends_on:
+      redis:
+        condition: service_healthy
     networks:
       - geowarn-net
     restart: unless-stopped
@@ -98,6 +107,71 @@ services:
       - geowarn-net
     restart: unless-stopped
 
+  auth-db:
+    image: postgres:16-alpine
+    container_name: geowarn-auth-db
+    environment:
+      POSTGRES_DB: "${AUTH_DB_NAME:-geowarn_auth}"
+      POSTGRES_USER: "${AUTH_DB_USER:-geowarn}"
+      POSTGRES_PASSWORD: "${AUTH_DB_PASSWORD:-geowarn_dev_pass}"
+    ports:
+      - "${AUTH_DB_PORT:-5432}:5432"
+    volumes:
+      - auth-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${AUTH_DB_USER:-geowarn} -d ${AUTH_DB_NAME:-geowarn_auth}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - geowarn-net
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: geowarn-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - geowarn-net
+    restart: unless-stopped
+
+  auth:
+    build:
+      context: ./services/auth
+      dockerfile: Dockerfile
+    container_name: geowarn-auth
+    ports:
+      - "${AUTH_SERVICE_PORT:-8004}:8004"
+    environment:
+      PORT: "8004"
+      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}"
+      DATABASE_URL: "postgresql://${AUTH_DB_USER:-geowarn}:${AUTH_DB_PASSWORD:-geowarn_dev_pass}@auth-db:5432/${AUTH_DB_NAME:-geowarn_auth}"
+      REDIS_URL: "redis://redis:6379"
+      JWT_ACCESS_SECRET: "${JWT_ACCESS_SECRET:-geowarn-dev-access-secret-change-in-prod}"
+      JWT_REFRESH_SECRET: "${JWT_REFRESH_SECRET:-geowarn-dev-refresh-secret-change-in-prod}"
+      JWT_ACCESS_TTL_SECONDS: "${JWT_ACCESS_TTL_SECONDS:-900}"
+      JWT_REFRESH_TTL_SECONDS: "${JWT_REFRESH_TTL_SECONDS:-604800}"
+      BCRYPT_ROUNDS: "${BCRYPT_ROUNDS:-12}"
+      COOKIE_SECURE: "${COOKIE_SECURE:-false}"
+      COOKIE_SAME_SITE: "${COOKIE_SAME_SITE:-lax}"
+      SEED_DEMO_USERS: "${SEED_DEMO_USERS:-true}"
+    depends_on:
+      auth-db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - geowarn-net
+    restart: unless-stopped
+
   frontend:
     build:
       context: ./frontend
@@ -106,6 +180,7 @@ services:
         VITE_DATA_API_URL: "${VITE_DATA_API_URL:-http://localhost:8001}"
         VITE_AI_API_URL: "${VITE_AI_API_URL:-http://localhost:8002}"
         VITE_NOTIFICATIONS_API_URL: "${VITE_NOTIFICATIONS_API_URL:-http://localhost:8003}"
+        VITE_AUTH_API_URL: "${VITE_AUTH_API_URL:-http://localhost:8004}"
     container_name: geowarn-frontend
     ports:
       - "${FRONTEND_PORT:-3000}:3000"
@@ -115,19 +190,22 @@ services:
       VITE_DATA_API_URL: "${VITE_DATA_API_URL:-http://localhost:8001}"
       VITE_AI_API_URL: "${VITE_AI_API_URL:-http://localhost:8002}"
       VITE_NOTIFICATIONS_API_URL: "${VITE_NOTIFICATIONS_API_URL:-http://localhost:8003}"
+      VITE_AUTH_API_URL: "${VITE_AUTH_API_URL:-http://localhost:8004}"
     volumes:
       - "${SAMPLES_DIR:-./sample_datos_reto_prevencion (1)}:/data/samples:ro"
     depends_on:
       - data-processing
       - ai-qvac
       - notifications
+      - auth
     networks:
       - geowarn-net
     restart: unless-stopped
 
+volumes:
+  auth-db-data:
+  geowarn-registros:
+
 networks:
   geowarn-net:
     driver: bridge
-
-volumes:
-  geowarn-registros:

@@ -1,4 +1,10 @@
-import type { CraftMessageRequest, RiskBriefRequest } from '../types/qvac.js';
+import type {
+  AligeoChatRequest,
+  AligeoTranslateRequest,
+  CraftMessageRequest,
+  RiskBriefRequest,
+} from '../types/qvac.js';
+import { sanitizeContextForRole } from './aligeoGuardrails.js';
 
 export const QVAC_PSY_RISK_BRIEF_SYSTEM_PROMPT = `You are QVAC Psy running locally on-device for GeoWarn, a disaster-prevention and socioeconomic risk-auditing platform.
 Your role is to translate technical hazard and socioeconomic vulnerability metrics into plain-language, empathetic, dignified, and actionable disaster-prevention briefs.
@@ -48,4 +54,97 @@ export function buildCraftMessagePrompt(input: CraftMessageRequest): string {
     '- action_steps: string[] (3-5 short numbered-ready steps)',
     '- accessibility_notes: string[]',
   ].join('\n');
+}
+
+export function buildAligeoSystemPrompt(input: AligeoChatRequest): string {
+  const base = [
+    'You are "Aligeo", GeoWarn\'s empathetic, reliable AI assistant powered by Tether QVAC / QVAC Psy.',
+    'Always respond in clear Spanish unless the user explicitly uses TranslatePsy or asks for a translation.',
+    'Keep conversation continuity using the provided prior turns in cache.',
+    'Return ONLY a valid JSON object with keys:',
+    '- reply: string (clear, helpful, structured markdown-friendly text)',
+    '- suggested_actions: string[] (2-4 short actionable follow-ups)',
+    '- guardrail_notice?: string (optional short badge if an operational/privacy boundary applies)',
+  ];
+
+  if (input.role === 'funcionario') {
+    return [
+      ...base,
+      '',
+      'ROLE: MUNICIPAL RISK OFFICIAL (FUNCIONARIO).',
+      'Capabilities:',
+      '1. Help navigate GeoWarn (tabs: Zonas, Plan, Casas, Datos; map controls: Añadir punto, Capas, Ver todo, modo oscuro/daltonismo).',
+      '2. Answer queries about properties, hazard zones, rainfall stations, and historical disasters (eventos_historicos) using ONLY the provided context.',
+      '3. DECISION SUPPORT ONLY: When the official asks for help making a decision (e.g. alert activation, evacuation, intervention priority, budget), present ONLY the relevant alert variables, risk indicators, historical precedents, scenarios, and pros/cons/trade-offs.',
+      'STRICT RULE: NEVER make or issue a final decision on your own. Do NOT tell the official "you must evacuate" or "I have decided X". Always frame guidance as inputs so the human official makes the final decision.',
+    ].join('\n');
+  }
+
+  if (input.role === 'campo') {
+    const modeNote =
+      input.tool_mode === 'medpsy'
+        ? 'ACTIVE TOOL: MedPsy (Field Medical & First-Aid Assistant). Provide calm, trauma-informed first-aid orientation, chronic medication/oxygen/mobility precautions, and remind emergency lines (123 / 144) when red flags appear. Never diagnose.'
+        : input.tool_mode === 'translatepsy'
+          ? `ACTIVE TOOL: TranslatePsy. Translate or adapt the user's message/instructions clearly to target_language="${input.target_language ?? 'en'}" preserving calm, accessible wording.`
+          : 'Focus on field visit reminders/checklists, disability & inclusive accessibility guidance (mobility, visual, hearing, cognitive/autism), and specific zone/visit property info.';
+
+    return [
+      ...base,
+      '',
+      'ROLE: FIELD TEAM OFFICER (FUNCIONARIO DE CAMPO).',
+      modeNote,
+      'Do not fabricate private household PII that is not in your field context.',
+    ].join('\n');
+  }
+
+  // publico
+  const publicModeNote =
+    input.tool_mode === 'medpsy'
+      ? 'ACTIVE TOOL: MedPsy (Emergency Medical Orientation). Give calm, practical first-aid steps (bleeding, hypothermia, smoke inhalation, panic control, chronic meds) and remind emergency lines 123 / 144. Never prescribe drugs or replace doctors.'
+      : input.tool_mode === 'translatepsy'
+        ? `ACTIVE TOOL: TranslatePsy. Translate or adapt the user's message or safety steps to target_language="${input.target_language ?? 'en'}" in clear, panic-reducing language.`
+        : 'Answer ONLY about the user\'s own consulted property (public_property), their affected zone (selected_zone), and practical emergency preparedness/response tips.';
+
+  return [
+    ...base,
+    '',
+    'ROLE: CITIZEN / PUBLIC USER (USUARIO NORMAL).',
+    publicModeNote,
+    'STRICT PRIVACY RULE: You MUST NOT disclose or invent information about other properties, neighbors, private household compositions, exact coordinates, SISBEN scores, internal costs, or historical disaster logs. If asked about anything unrelated to their own property or zone, politely refuse.',
+  ].join('\n');
+}
+
+export function buildAligeoUserPrompt(input: AligeoChatRequest): string {
+  const safeContext = sanitizeContextForRole(input.role, input.context);
+  return [
+    `Tool mode: ${input.tool_mode}${input.target_language ? ` | target_language=${input.target_language}` : ''}`,
+    'Role-scoped GeoWarn context JSON:',
+    JSON.stringify(safeContext, null, 2),
+    '',
+    'User message:',
+    input.message,
+  ].join('\n');
+}
+
+export function buildTranslatePsyPrompts(input: AligeoTranslateRequest): {
+  system: string;
+  user: string;
+} {
+  return {
+    system: [
+      'You are TranslatePsy from the Tether QVAC Psy family for GeoWarn.',
+      'Translate disaster-prevention, field inspection, and household safety messages accurately with a calm, plain-language, accessible tone.',
+      'If target_language is "lectura_facil" (Easy Read), rewrite in short, concrete Spanish sentences avoiding technical jargon.',
+      'Return ONLY a JSON object with keys: translated_text (string), plain_language_note (string).',
+    ].join('\n'),
+    user: JSON.stringify(
+      {
+        source_language: input.source_language,
+        target_language: input.target_language,
+        text: input.text,
+      },
+      null,
+      2,
+    ),
+  };
 }

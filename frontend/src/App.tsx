@@ -4,10 +4,13 @@ import type {
   HazardFeature,
   HazardFeatureCollection,
   HazardProperties,
+  HistoricalEvent,
   LayerFilters,
+  RainfallWarning,
 } from './types/geowarn';
 import { detectZoneAtPoint } from './utils/geojsonUtils';
 import { MapPanel } from './components/MapPanel';
+import { AligeoChat } from './components/AligeoChat';
 import { AuditRiskPanel } from './components/AuditRiskPanel';
 import { RainAlert } from './components/RainAlert';
 import { ZoneListPanel } from './components/ZoneListPanel';
@@ -21,7 +24,21 @@ import { FamilyHistoryPanel, FamilyHomePanel, MovePanel } from './components/Fam
 import { RecordsPanel } from './components/RecordsPanel';
 import { ReportForm } from './components/ReportForm';
 import { VisitBar } from './components/VisitForm';
-import { fetchFamilyHome, fetchHouses, fetchPreventionPlan, fetchPublicProperty, fetchReports, login, logout, resolveReport } from './services/api';
+import {
+  checkSession,
+  fetchFamilyHome,
+  fetchHistoricalEvents,
+  fetchHouses,
+  fetchPreventionPlan,
+  fetchPublicProperty,
+  fetchRainfallWarning,
+  fetchReports,
+  login,
+  loginFamily,
+  logout,
+  registerUser,
+  resolveReport,
+} from './services/api';
 import type { FamilyHome, MapMark, Report, Scope } from './types/records';
 import { useVisits } from './utils/useVisits';
 import { EMPTY_FILTER, ROLE_LABELS, type HouseFilter, type PreventionPlan, type PublicProperty, type Role } from './types/plan';
@@ -101,6 +118,8 @@ export function App() {
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [focusTrigger, setFocusTrigger] = useState(0);
   const [statusBanner, setStatusBanner] = useState<string>('Cargando zonas de amenaza…');
+  const [historicalEvents, setHistoricalEvents] = useState<HistoricalEvent[]>([]);
+  const [rainfallWarning, setRainfallWarning] = useState<RainfallWarning | null>(null);
 
   const loadSampleGeoJson = useCallback(async () => {
     try {
@@ -153,6 +172,124 @@ export function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [panelFull]);
+
+  useEffect(() => {
+    void fetchRainfallWarning()
+      .then(setRainfallWarning)
+      .catch(() => setRainfallWarning(null));
+    if (role !== 'equipo') {
+      setHistoricalEvents([]);
+      return;
+    }
+    void fetchHistoricalEvents()
+      .then(setHistoricalEvents)
+      .catch(() => setHistoricalEvents([]));
+  }, [role]);
+
+  const aligeoContext = useMemo<Record<string, unknown>>(() => {
+    const activeZone = selectedZoneId
+      ? zones.find((z) => z.id === selectedZoneId)
+      : undefined;
+    const activeZonePlan = selectedZoneId
+      ? plan?.zonas.find((z) => z.id_zona === selectedZoneId)
+      : undefined;
+    const focusedHouseFeature = focusHouse
+      ? houses?.features.find((h) => h.properties?.id_inmueble === focusHouse.id)
+      : undefined;
+
+    if (role === 'publico' || role === 'familia') {
+      const ownPublicProp = family
+        ? {
+            id_inmueble: family.casa.id_inmueble,
+            id_zona: family.casa.id_zona,
+            nombre_zona: family.casa.nombre_zona,
+            tipo_amenaza: family.casa.tipo_amenaza,
+            nivel_riesgo: family.casa.nivel_riesgo,
+            que_hacer: family.casa.que_hacer,
+          }
+        : publicResult;
+      return {
+        public_property: ownPublicProp,
+        selected_zone: activeZone
+          ? {
+              id_zona: activeZone.id,
+              nombre_zona: activeZone.nombre,
+              tipo_amenaza: activeZone.tipo,
+              nivel_zona: activeZonePlan?.nivel_zona ?? activeZone.intensity,
+            }
+          : null,
+        active_rain_alerts: (rainfallWarning?.stations ?? [])
+          .flatMap((s) => s.zonas_en_alerta)
+          .slice(0, 6),
+      };
+    }
+
+    if (role === 'campo') {
+      return {
+        selected_zone: activeZone
+          ? {
+              id_zona: activeZone.id,
+              nombre_zona: activeZone.nombre,
+              tipo_amenaza: activeZone.tipo,
+              nivel_zona: activeZonePlan?.nivel_zona ?? activeZone.intensity,
+              medida_principal: activeZonePlan?.medida_principal ?? null,
+            }
+          : null,
+        selected_house: focusedHouseFeature?.properties ?? null,
+        visits_pending_total: houses?.features.length ?? 0,
+        zones_summary: (plan?.zonas ?? []).slice(0, 14).map((z) => ({
+          id_zona: z.id_zona,
+          nombre_zona: z.nombre_zona,
+          nivel_zona: z.nivel_zona,
+          medida_principal: z.medida_principal,
+        })),
+      };
+    }
+
+    // equipo (funcionario)
+    const zoneEvents = selectedZoneId
+      ? historicalEvents.filter((e) => e.id_zona === selectedZoneId)
+      : historicalEvents;
+    return {
+      selected_zone: activeZone
+        ? {
+            id_zona: activeZone.id,
+            nombre_zona: activeZone.nombre,
+            tipo_amenaza: activeZone.tipo,
+            nivel_zona: activeZonePlan?.nivel_zona ?? activeZone.intensity,
+            inmuebles: activeZonePlan?.inmuebles ?? 0,
+            personas: activeZonePlan?.personas ?? 0,
+            vulnerables_en_critico: activeZonePlan?.vulnerables_en_critico ?? 0,
+            medida_principal: activeZonePlan?.medida_principal ?? null,
+          }
+        : null,
+      selected_house: focusedHouseFeature?.properties ?? null,
+      total_properties: houses?.features.length ?? 0,
+      plan_meta: plan?.meta ?? null,
+      zones_summary: (plan?.zonas ?? []).map((z) => ({
+        orden: z.orden,
+        id_zona: z.id_zona,
+        nombre_zona: z.nombre_zona,
+        nivel_zona: z.nivel_zona,
+        inmuebles: z.inmuebles,
+        criticos_antes: z.antes.critico,
+        medida_principal: z.medida_principal,
+      })),
+      rainfall_stations: rainfallWarning?.stations ?? [],
+      historical_events: zoneEvents.slice(0, 20),
+    };
+  }, [
+    role,
+    selectedZoneId,
+    zones,
+    plan,
+    focusHouse,
+    houses,
+    family,
+    publicResult,
+    historicalEvents,
+    rainfallWarning,
+  ]);
 
   const handleSelectZone = useCallback((zone: HazardZone) => {
     showMap();
@@ -259,8 +396,100 @@ export function App() {
       .catch(() => setStatusBanner('No se pudo cargar el plan de prevención'));
   }, []);
 
-  const handleLogout = () => {
-    logout();
+  // Restaura sesión existente si hay cookie HttpOnly válida en el navegador.
+  useEffect(() => {
+    void (async () => {
+      const user = await checkSession();
+      if (!user) return;
+      try {
+        const loaded = await fetchHouses();
+        setHouses(loaded);
+        setRole(user.role);
+        setTab(user.role === 'equipo' ? 'zonas' : 'casas');
+        setStatusBanner(`Sesión activa (${user.full_name}) · ${loaded.features.length} casas`);
+      } catch {
+        // Si no se pudieron cargar las casas, se queda en vista pública.
+      }
+    })();
+  }, []);
+
+  const activateAuthenticatedRole = useCallback(
+    async (nextRole: Role, fullName?: string): Promise<string | null> => {
+      try {
+        if (nextRole === 'familia') {
+          const home = await fetchFamilyHome();
+          setFamily(home);
+          setHouses({ type: 'FeatureCollection', features: [home.geojson] });
+          setRole('familia');
+          setTab('casas');
+          setDialog(null);
+          setPanelOpen(true);
+          setPicking(false);
+          setPickedPoint(null);
+          setSearchText('');
+          setPublicResult(null);
+          setStatusBanner(`Casa ${home.casa.id_inmueble}`);
+          return null;
+        }
+        const loaded = await fetchHouses();
+        setHouses(loaded);
+        showMap();
+        setRole(nextRole);
+        setTab(nextRole === 'equipo' ? 'zonas' : 'casas');
+        setDialog(null);
+        setPanelOpen(true);
+        setPicking(false);
+        setPickedPoint(null);
+        setSearchText('');
+        setPublicResult(null);
+        setStatusBanner(
+          fullName
+            ? `Sesión iniciada (${fullName}) · ${loaded.features.length} casas en el mapa`
+            : `${loaded.features.length} casas en el mapa`
+        );
+        return null;
+      } catch {
+        await logout();
+        return 'No se pudieron cargar las casas.';
+      }
+    },
+    [showMap]
+  );
+
+  const handleLogin = useCallback(
+    async (email: string, password: string): Promise<string | null> => {
+      const result = await login(email, password);
+      if ('error' in result) return result.error;
+      return activateAuthenticatedRole(result.role, result.user.full_name);
+    },
+    [activateAuthenticatedRole]
+  );
+
+  const handleFamilyLogin = useCallback(
+    async (house: string, key: string): Promise<string | null> => {
+      const result = await loginFamily(house, key);
+      if ('error' in result) return result.error;
+      return activateAuthenticatedRole(result.role);
+    },
+    [activateAuthenticatedRole]
+  );
+
+  const handleRegister = useCallback(
+    async (payload: {
+      email: string;
+      password: string;
+      full_name: string;
+      role: 'equipo' | 'campo';
+    }): Promise<string | null> => {
+      const result = await registerUser(payload);
+      if ('error' in result) return result.error;
+      return activateAuthenticatedRole(result.role, result.user.full_name);
+    },
+    [activateAuthenticatedRole]
+  );
+
+  const handleLogout = async () => {
+    await logout();
     showMap();
     setHouses(null);
     setFamily(null);
@@ -300,37 +529,6 @@ export function App() {
     showAllLayers();
     setFocusHouse((prev) => ({ id, n: (prev?.n ?? 0) + 1 }));
   }, [showMap]);
-
-  const handleLogin = useCallback(async (key: string): Promise<string | null> => {
-    const result = await login(key);
-    if ('error' in result) return result.error;
-    try {
-      if (result.role === 'familia') {
-        const home = await fetchFamilyHome();
-        setFamily(home);
-        setHouses({ type: 'FeatureCollection', features: [home.geojson] });
-        handleSelectHouse(home.casa.id_inmueble);
-        setStatusBanner(`Casa ${home.casa.id_inmueble}`);
-      } else {
-        const loaded = await fetchHouses();
-        setHouses(loaded);
-        showMap();
-        setStatusBanner(`${loaded.features.length} casas en el mapa`);
-      }
-      setRole(result.role);
-      setTab(result.role === 'equipo' ? 'zonas' : 'casas');
-      setDialog(null);
-      setPanelOpen(true);
-      setPicking(false);
-      setPickedPoint(null);
-      setSearchText('');
-      setPublicResult(null);
-      return null;
-    } catch {
-      logout();
-      return 'No se pudieron cargar las casas.';
-    }
-  }, [handleSelectHouse, showMap]);
 
   const handleSearch = async (text: string) => {
     const id = normalizePropertyId(text);
@@ -666,7 +864,15 @@ export function App() {
           </div>
         </aside>
       </main>
-      {dialog === 'entrar' && <LoginDialog onLogin={handleLogin} onClose={() => setDialog(null)} />}
+      <AligeoChat role={role} context={aligeoContext} />
+      {dialog === 'entrar' && (
+        <LoginDialog
+          onLogin={handleLogin}
+          onFamilyLogin={handleFamilyLogin}
+          onRegister={handleRegister}
+          onClose={() => setDialog(null)}
+        />
+      )}
       {dialog === 'emergencia' && (
         <EmergencyDialog
           houseId={family?.casa.id_inmueble ?? null}

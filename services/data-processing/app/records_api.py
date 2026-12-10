@@ -8,7 +8,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
 from app.family import (
@@ -68,13 +68,16 @@ class AlertIn(BaseModel):
 def build_records_router(
     store: RecordStore,
     require_loaded: Callable[[], Any],
-    identify: Callable[[str | None], Identidad | None],
+    identify: Callable[[str | None, str | None], Identidad | None],
 ) -> APIRouter:
     router = APIRouter(prefix="/api/v1")
     recent_reports: dict[str, deque[float]] = defaultdict(deque)
 
-    def who(x_geowarn_key: str | None = Header(default=None)) -> Identidad | None:
-        return identify(x_geowarn_key)
+    def who(
+        x_geowarn_key: str | None = Header(default=None),
+        geowarn_access_token: str | None = Cookie(default=None),
+    ) -> Identidad | None:
+        return identify(x_geowarn_key, geowarn_access_token)
 
     def only(*roles: Rol) -> Callable[..., Identidad]:
         def check(identity: Identidad | None = Depends(who)) -> Identidad:

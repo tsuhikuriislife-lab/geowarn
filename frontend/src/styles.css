@@ -1640,3 +1640,286 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .modal .order-switch { margin: 12px 0; }
 .record-column .record-list { padding-right: 8px; }
 .visit-check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 12px; }
+/* ===== Chatbot Aligeo ===== */
+.aligeo-root {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 1200;
+}
+
+.aligeo-launcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent-strong);
+  color: #ffffff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.aligeo-launcher:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.3);
+}
+
+.aligeo-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 11px;
+}
+
+.aligeo-drawer {
+  width: min(390px, calc(100vw - 24px));
+  height: min(560px, calc(100vh - 88px));
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+}
+
+.aligeo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--accent-strong);
+  color: #ffffff;
+}
+
+.aligeo-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.aligeo-title strong,
+.aligeo-title small {
+  display: block;
+}
+
+.aligeo-title small {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.aligeo-head-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.aligeo-head-actions .btn-icon {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.25);
+  color: #ffffff;
+  padding: 5px;
+}
+
+.aligeo-auto-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.aligeo-inline-select {
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+}
+
+.aligeo-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.aligeo-tool-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.aligeo-tool-pill.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.aligeo-translate-bar {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--tint);
+}
+
+.aligeo-translate-bar label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.aligeo-translate-bar select {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+}
+
+.aligeo-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.aligeo-msg {
+  max-width: 92%;
+  padding: 9px 11px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.aligeo-msg-user {
+  align-self: flex-end;
+  background: var(--tint);
+  border-color: var(--accent);
+}
+
+.aligeo-msg-assistant {
+  align-self: flex-start;
+  background: var(--surface-2);
+}
+
+.aligeo-msg-meta {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.aligeo-guardrail {
+  margin-bottom: 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--orange-bg);
+  color: var(--orange-text);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.aligeo-msg-actions {
+  margin-top: 6px;
+  display: flex;
+  gap: 6px;
+}
+
+.aligeo-quick {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.aligeo-chip {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.aligeo-chip:hover {
+  background: var(--tint);
+  border-color: var(--accent);
+}
+
+.aligeo-stt-status {
+  padding: 4px 10px;
+  font-size: 11px;
+  color: var(--accent);
+  background: var(--surface-2);
+  border-top: 1px solid var(--border);
+}
+
+.aligeo-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--card);
+}
+
+.aligeo-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+}
+
+.aligeo-mic {
+  padding: 7px;
+}
+
+.aligeo-mic.listening {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #ffffff;
+}

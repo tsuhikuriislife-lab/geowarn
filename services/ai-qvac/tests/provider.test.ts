@@ -177,4 +177,123 @@ describe('LocalQvacPsyProvider', () => {
     expect(crafted.provider_metadata.runtime_mode).toBe('local');
     expect(crafted.notifications_payload_preview.channel).toBe('sms');
   });
+
+  it('sends Bearer token when QVAC_API_KEY is set and strips <think> blocks from responses', async () => {
+    const mockFetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: `<think>Reasoning about flood alert with {braces}</think>\n${JSON.stringify({
+                  subject: '[GeoWarn] Alerta preventiva',
+                  body: 'Mantenga la calma y diríjase a una zona segura.',
+                  short_sms_body: 'GeoWarn: Mantenga calma, vaya a zona segura.',
+                  target_profiles: ['elderly'],
+                  action_steps: ['Tome sus medicamentos.'],
+                  accessibility_notes: ['Apoyo de movilidad disponible.'],
+                })}`,
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    const config = loadConfig({
+      QVAC_RUNTIME_MODE: 'local',
+      QVAC_OPENAI_COMPAT_URL: 'https://64.226.114.64/v1/chat/completions',
+      QVAC_API_KEY: 'test-secret-token',
+    });
+    const provider = new LocalQvacPsyProvider(config.qvac);
+    await provider.initialize();
+
+    const crafted = await provider.craftAlertMessage(
+      CraftMessageRequestSchema.parse({
+        zone_id: 'ZI-01',
+        hazard_type: 'inundacion',
+        severity: 'warning',
+        channel: 'whatsapp',
+        language: 'es',
+        household_profile: { elderly_count: 1 },
+      }),
+    );
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      'https://64.226.114.64/v1/chat/completions',
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: 'Bearer test-secret-token',
+        }),
+      }),
+    );
+    expect(crafted.subject).toBe('[GeoWarn] Alerta preventiva');
+  });
+
+  it('routes Aligeo messages via lightweight router model before calling main model', async () => {
+    const mockFetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    route: 'medpsy',
+                    target_language: null,
+                    reason: 'Usuario reporta dolor y mareo',
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    reply: 'Siéntate en un lugar ventilado y llama al 123 si el mareo persiste.',
+                    suggested_actions: ['Solicitar ayuda médica'],
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+
+    const config = loadConfig({
+      QVAC_RUNTIME_MODE: 'local',
+      QVAC_OPENAI_COMPAT_URL: 'http://127.0.0.1:8080/v1',
+      QVAC_ROUTER_URL: 'http://127.0.0.1:8081/v1',
+      QVAC_ROUTER_MODEL_ID: 'qvac-botpsy-800m',
+    });
+    const provider = new LocalQvacPsyProvider(config.qvac);
+    await provider.initialize();
+
+    const res = await provider.chatWithAligeo({
+      session_id: 'route-test-1',
+      role: 'publico',
+      message: 'Me siento mareado y me falta el aire',
+      tool_mode: 'auto',
+      history: [],
+      context: {},
+    });
+
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(mockFetch.mock.calls[0]?.[0]).toBe('http://127.0.0.1:8081/v1/chat/completions');
+    expect(mockFetch.mock.calls[1]?.[0]).toBe('http://127.0.0.1:8080/v1/chat/completions');
+    expect(res.tool_mode).toBe('medpsy');
+    expect(res.routed_by).toBe('lightweight-llm');
+    expect(res.router_model).toBe('qvac-botpsy-800m');
+    expect(res.provider_metadata.tool_model).toBe('MedPsy');
+  });
 });

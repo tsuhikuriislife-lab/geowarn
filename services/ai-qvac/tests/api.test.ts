@@ -145,4 +145,125 @@ describe('GeoWarn ai-qvac REST API', () => {
     expect(alertRes.body.model_id).toBe('qvac-psy');
     expect(alertRes.body.message).toContain('colegio comunitario');
   });
+
+  it('Aligeo enforces publico privacy boundaries, supports MedPsy/TranslatePsy, and caches context', async () => {
+    const app = await buildTestApp();
+
+    // Asking about another house than own property must be blocked.
+    const blockedRes = await request(app)
+      .post('/api/v1/aligeo/chat')
+      .send({
+        session_id: 'pub-sess-1',
+        role: 'publico',
+        message: '¿Cuál es el riesgo de la casa INM-00012?',
+        context: {
+          public_property: {
+            id_inmueble: 'INM-00483',
+            id_zona: 'ZI-01',
+            nombre_zona: 'San Isidro',
+            tipo_amenaza: 'inundacion',
+            nivel_riesgo: 'alto',
+            que_hacer: ['Suba sus documentos.'],
+          },
+        },
+      });
+    expect(blockedRes.status).toBe(200);
+    expect(blockedRes.body.assistant).toBe('Aligeo');
+    expect(blockedRes.body.guardrail_notice).toBeTruthy();
+
+    // Asking about own property is allowed and cached.
+    const ownRes = await request(app)
+      .post('/api/v1/aligeo/chat')
+      .send({
+        session_id: 'pub-sess-1',
+        role: 'publico',
+        message: '¿Cómo está mi inmueble INM-00483?',
+        context: {
+          public_property: {
+            id_inmueble: 'INM-00483',
+            id_zona: 'ZI-01',
+            nombre_zona: 'San Isidro',
+            tipo_amenaza: 'inundacion',
+            nivel_riesgo: 'alto',
+            que_hacer: ['Suba sus documentos.'],
+          },
+        },
+      });
+    expect(ownRes.status).toBe(200);
+    expect(ownRes.body.reply).toContain('INM-00483');
+    expect(ownRes.body.cached_turns).toBe(4);
+
+    // MedPsy auto-routing works for publico without manual tool_mode selection.
+    const medRes = await request(app)
+      .post('/api/v1/aligeo/chat')
+      .send({
+        session_id: 'pub-sess-1',
+        role: 'publico',
+        message: 'Tengo una herida en el brazo y sangra un poco',
+      });
+    expect(medRes.status).toBe(200);
+    expect(medRes.body.tool_mode).toBe('medpsy');
+    expect(medRes.body.routed_by).toBe('lightweight-classifier');
+    expect(medRes.body.provider_metadata.tool_model).toBe('MedPsy');
+    expect(medRes.body.reply).toContain('123');
+
+    // TranslatePsy auto-routing detects target language automatically.
+    const trAutoRes = await request(app)
+      .post('/api/v1/aligeo/chat')
+      .send({
+        session_id: 'pub-sess-1',
+        role: 'campo',
+        message: 'Traduce al inglés: Mantenga la calma y evacue con cuidado',
+      });
+    expect(trAutoRes.status).toBe(200);
+    expect(trAutoRes.body.tool_mode).toBe('translatepsy');
+    expect(trAutoRes.body.provider_metadata.tool_model).toBe('TranslatePsy');
+
+    // TranslatePsy works for campo and publico, but rejects funcionario.
+    const trCampo = await request(app)
+      .post('/api/v1/aligeo/translate')
+      .send({
+        role: 'campo',
+        text: 'Mantenga la calma y evacue con cuidado.',
+        target_language: 'en',
+      });
+    expect(trCampo.status).toBe(200);
+    expect(trCampo.body.tool).toBe('TranslatePsy');
+
+    const trStaff = await request(app)
+      .post('/api/v1/aligeo/translate')
+      .send({
+        role: 'funcionario',
+        text: 'Hola',
+        target_language: 'en',
+      });
+    expect(trStaff.status).toBe(403);
+
+    // Funcionario decision support auto-routes and never decides alone.
+    const decRes = await request(app)
+      .post('/api/v1/aligeo/chat')
+      .send({
+        session_id: 'staff-sess-1',
+        role: 'funcionario',
+        message: '¿Conviene activar alerta roja o evacuar la zona ZI-01?',
+        context: {
+          selected_zone: { id_zona: 'ZI-01', nombre_zona: 'San Isidro', nivel_zona: 'critico' },
+          rainfall_stations: [
+            { id_estacion: 'EST-01', max_lluvia_mm_h: 28, umbral_alerta_mm_h: 25, estado: 'alerta' },
+          ],
+          historical_events: [{ id_evento: 'EV-1', fecha: '2024-10-12', tipo_evento: 'inundacion' }],
+        },
+      });
+    expect(decRes.status).toBe(200);
+    expect(decRes.body.tool_mode).toBe('decision_support');
+    expect(decRes.body.guardrail_notice).toContain('Apoyo a la decisión');
+
+    const histRes = await request(app).get('/api/v1/aligeo/history/publico/pub-sess-1');
+    expect(histRes.status).toBe(200);
+    expect(histRes.body.messages.length).toBe(6);
+
+    const clearRes = await request(app).delete('/api/v1/aligeo/history/publico/pub-sess-1');
+    expect(clearRes.status).toBe(200);
+    expect(clearRes.body.cleared).toBe(true);
+  });
 });

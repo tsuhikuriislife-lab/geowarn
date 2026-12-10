@@ -21,45 +21,201 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
 }
 
 interface LoginDialogProps {
-  onLogin: (key: string) => Promise<string | null>;
+  onLogin: (email: string, password: string) => Promise<string | null>;
+  onFamilyLogin: (house: string, key: string) => Promise<string | null>;
+  onRegister: (payload: {
+    email: string;
+    password: string;
+    full_name: string;
+    role: 'equipo' | 'campo';
+  }) => Promise<string | null>;
   onClose: () => void;
 }
 
-/** `onLogin` devuelve un mensaje de error, o null si la clave es válida. */
-export function LoginDialog({ onLogin, onClose }: LoginDialogProps) {
-  const [isFamily, setIsFamily] = useState(false);
+/** Modal de inicio de sesión (cookies HttpOnly + JWT + Redis, o clave familiar) y registro. */
+export function LoginDialog({ onLogin, onFamilyLogin, onRegister, onClose }: LoginDialogProps) {
+  const [mode, setMode] = useState<'login' | 'register' | 'familia'>('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [role, setRole] = useState<'equipo' | 'campo'>('campo');
   const [house, setHouse] = useState('');
-  const [key, setKey] = useState('');
+  const [familyKey, setFamilyKey] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
   return (
-    <Modal title="Entrar" onClose={onClose}>
+    <Modal
+      title={mode === 'register' ? 'Crear cuenta' : mode === 'familia' ? 'Acceso para familias' : 'Entrar'}
+      onClose={onClose}
+    >
+      <div className="order-switch" role="group" aria-label="Tipo de acceso">
+        <button
+          type="button"
+          aria-pressed={mode === 'login'}
+          onClick={() => {
+            setMode('login');
+            setError('');
+          }}
+        >
+          Equipo o campo
+        </button>
+        <button
+          type="button"
+          aria-pressed={mode === 'familia'}
+          onClick={() => {
+            setMode('familia');
+            setError('');
+          }}
+        >
+          Soy familia
+        </button>
+        <button
+          type="button"
+          aria-pressed={mode === 'register'}
+          onClick={() => {
+            setMode('register');
+            setError('');
+          }}
+        >
+          Registrarse
+        </button>
+      </div>
+
       <form
+        className="form-grid"
         onSubmit={async (e) => {
           e.preventDefault();
           setBusy(true);
-          setError((await onLogin(isFamily ? `${house.trim()}:${key.trim()}` : key.trim())) ?? '');
+          setError('');
+          const err =
+            mode === 'familia'
+              ? await onFamilyLogin(house.trim(), familyKey.trim())
+              : mode === 'login'
+                ? await onLogin(email.trim(), password)
+                : await onRegister({
+                    email: email.trim(),
+                    password,
+                    full_name: fullName.trim(),
+                    role,
+                  });
+          setError(err ?? '');
           setBusy(false);
         }}
       >
-        <div className="order-switch" role="group" aria-label="Quién eres">
-          <button type="button" aria-pressed={!isFamily} onClick={() => { setIsFamily(false); setError(''); }}>Equipo o campo</button>
-          <button type="button" aria-pressed={isFamily} onClick={() => { setIsFamily(true); setError(''); }}>Soy familia</button>
-        </div>
-        <p>
-          {isFamily
-            ? 'Escribe el código de tu casa y la clave que te dio el equipo.'
-            : 'Para el equipo responsable de la prevención del riesgo y los funcionarios de campo.'}
-        </p>
-        {isFamily && (
-          <div className="search-form">
-            <input aria-label="Código de tu casa" placeholder="Código de tu casa. Ej.: 483" value={house} onChange={(e) => setHouse(e.target.value)} />
-          </div>
+        {mode === 'familia' ? (
+          <>
+            <p style={{ margin: 0 }}>
+              Escribe el código de tu casa y la clave que te dio el equipo.
+            </p>
+            <label className="form-field">
+              <span>Código de tu casa</span>
+              <input
+                autoFocus
+                required
+                placeholder="Ej.: 483"
+                value={house}
+                onChange={(e) => setHouse(e.target.value)}
+              />
+            </label>
+            <label className="form-field">
+              <span>Clave de tu casa</span>
+              <input
+                type="password"
+                required
+                autoComplete="current-password"
+                placeholder="Clave de tu casa"
+                value={familyKey}
+                onChange={(e) => setFamilyKey(e.target.value)}
+              />
+            </label>
+            <div className="button-row">
+              <button
+                type="submit"
+                className="btn-sm btn-primary"
+                disabled={busy || !house.trim() || !familyKey.trim()}
+              >
+                {busy ? 'Comprobando…' : 'Entrar'}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p style={{ margin: 0 }}>
+              Para el equipo responsable de la prevención del riesgo y los funcionarios de campo.
+            </p>
+
+            {mode === 'register' && (
+              <label className="form-field">
+                <span>Nombre completo</span>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  placeholder="Ej. Ana Gómez"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                />
+              </label>
+            )}
+
+            <label className="form-field">
+              <span>Correo electrónico</span>
+              <input
+                type="email"
+                required
+                autoFocus
+                autoComplete="email"
+                placeholder="funcionario@geowarn.local"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </label>
+
+            <label className="form-field">
+              <span>Contraseña</span>
+              <input
+                type="password"
+                required
+                minLength={mode === 'register' ? 8 : 1}
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                placeholder={mode === 'register' ? 'Mínimo 8 caracteres' : '••••••••'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </label>
+
+            {mode === 'register' && (
+              <label className="form-field">
+                <span>Rol</span>
+                <select
+                  value={role}
+                  onChange={(e) => setRole(e.target.value as 'equipo' | 'campo')}
+                >
+                  <option value="campo">Funcionario de campo</option>
+                  <option value="equipo">Equipo de prevención</option>
+                </select>
+              </label>
+            )}
+
+            <div className="button-row">
+              <button
+                type="submit"
+                className="btn-sm btn-primary"
+                disabled={busy || !email.trim() || !password}
+              >
+                {busy ? 'Verificando…' : mode === 'login' ? 'Entrar' : 'Crear cuenta'}
+              </button>
+            </div>
+
+            {mode === 'login' && (
+              <small style={{ opacity: 0.75 }}>
+                Cuentas demo: <code>funcionario@geowarn.local</code> o <code>campo@geowarn.local</code> · Clave: <code>GeoWarn2026!</code>
+              </small>
+            )}
+          </>
         )}
-        <div className="search-form">
-          <input type="password" autoFocus aria-label="Clave de acceso" placeholder={isFamily ? 'Clave de tu casa' : 'Clave de acceso'} autoComplete="current-password" value={key} onChange={(e) => setKey(e.target.value)} />
-          <button type="submit" className="btn-sm btn-primary" disabled={busy || !key.trim() || (isFamily && !house.trim())}>{busy ? 'Comprobando…' : 'Entrar'}</button>
-        </div>
+
         {error && <p className="form-message" role="alert">{error}</p>}
       </form>
     </Modal>
