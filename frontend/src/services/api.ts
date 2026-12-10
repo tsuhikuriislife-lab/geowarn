@@ -1,4 +1,4 @@
-import type { AddedHouse, CommunityBoardZone, CommunityZone, FamilyAccess } from '../types/community';
+import type { AddedHouse, CommunityBoardZone, CommunityZone, FamilyAccess, ZoneEmergency } from '../types/community';
 import type {
   AiCraftAlertResponse,
   AiRiskBriefResponse,
@@ -816,3 +816,24 @@ export async function addFamily(
     };
   }
 }
+
+export const fetchEmergencies = (): Promise<ZoneEmergency[]> => fetchJson<ZoneEmergency[]>(`${DATA}/emergencies`, undefined, 5000);
+
+/** Devuelve la zona alertada, o un mensaje de error. */
+export async function raiseEmergency(id_zona: string): Promise<{ id_zona: string } | { error: string }> {
+  try {
+    return await send<{ id_zona: string }>('POST', '/emergencies', { id_zona });
+  } catch (error) {
+    return {
+      error:
+        error instanceof HttpError && error.status === 429
+          ? 'Ya enviaste varias alertas. Si hay peligro, llama al 123.'
+          : 'No se pudo enviar. Llama al 123.',
+    };
+  }
+}
+
+export const closeEmergency = (id: string): Promise<boolean> =>
+  succeeds(send('POST', `/emergencies/${encodeURIComponent(id)}/close`));
+
+export const setVolunteer = (activo: boolean): Promise<boolean> => succeeds(send('PUT', '/family/volunteer', { activo }));

@@ -19,6 +19,7 @@ import { getIncidentEmoji, type HazardZone } from '../utils/incidents';
 import { createCanvasHouse, createHouseIcon, getHouseImage, getHouseSize, setHouseStyle, type HouseLayer } from '../utils/houseIcon';
 import { MEASURE_INFO, type Measure } from '../types/plan';
 import { fetchFamilyKey } from '../services/api';
+import type { MapRoute } from '../types/community';
 import type { MapMark } from '../types/records';
 import { startWaves } from '../utils/waveLayer';
 import type { GlobePhase } from '../utils/globeScene';
@@ -73,6 +74,12 @@ interface MapPanelProps {
   picking: boolean;
   onPick: (lat: number, lng: number) => void;
   marks: MapMark[];
+  routes: MapRoute[];
+  /** Zonas con una alerta activa. */
+  emergencyZones: string[];
+  focusZone: { id: string; n: number } | null;
+  /** Sin valor, no se muestra el botón de emergencia. */
+  onEmergency?: () => void;
   focusPoint: { lat: number; lng: number; n: number } | null;
   filters: LayerFilters;
   onToggleFilter: (key: keyof LayerFilters) => void;
@@ -227,6 +234,10 @@ export function MapPanel({
   picking,
   onPick,
   marks,
+  routes,
+  emergencyZones,
+  focusZone,
+  onEmergency,
   focusPoint,
   filters,
   onToggleFilter,
@@ -524,6 +535,31 @@ export function MapPanel({
     };
   }, [marks]);
 
+  // Caminos ficticios a los puntos de encuentro
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !routes.length) return;
+    const group = L.layerGroup(
+      routes.flatMap(({ points, label }) => [
+        L.polyline(points, { color: '#ffffff', weight: 8, opacity: 0.9, interactive: false }),
+        L.polyline(points, { color: '#12803c', weight: 4, dashArray: '9 8' }).bindTooltip(escapeHtml(label), { sticky: true }),
+      ])
+    ).addTo(map);
+    return () => {
+      group.remove();
+    };
+  }, [routes]);
+
+  useEffect(() => {
+    const zone = focusZone && zones.find((z) => z.id === focusZone.id);
+    if (!zone) return;
+    const bounds = L.geoJSON(zone.feature).getBounds();
+    routes.find((r) => r.id === zone.id)?.points.forEach((p) => bounds.extend(p));
+    mapRef.current?.fitBounds(bounds, { padding: [50, 50], maxZoom: 16, animate: false });
+    // Solo al pedirlo: si no, el mapa saltaría con cada actualización
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusZone]);
+
   useEffect(() => {
     if (focusPoint) mapRef.current?.setView([focusPoint.lat, focusPoint.lng], 16, { animate: false });
   }, [focusPoint]);
@@ -605,6 +641,14 @@ export function MapPanel({
     };
     return startIncidents(map, zones.filter((zone) => enabled[zone.tipo]));
   }, [zones, simulating, inundacion, deslizamiento, incendioForestal, mapHidden]);
+
+  // Una alerta anima solo su zona, aunque su capa esté oculta
+  useEffect(() => {
+    const map = mapRef.current;
+    const active = zones.filter((zone) => emergencyZones.includes(zone.id));
+    if (!map || !active.length || simulating || mapHidden) return;
+    return startIncidents(map, active);
+  }, [zones, emergencyZones, simulating, mapHidden]);
 
   // Zoom to selected feature when triggered from table
   useEffect(() => {
@@ -832,6 +876,15 @@ export function MapPanel({
         </div>
       )}
 
+      {onEmergency && (
+        <button type="button" className="simulate-btn is-on" onClick={onEmergency}>
+          <Siren size={16} />
+          <span>Emergencia</span>
+        </button>
+      )}
+      {!simulating && emergencyZones.length > 0 && (
+        <div className="simulate-banner" role="status">Alerta activa · Sin confirmar · Demostración</div>
+      )}
       {canSimulate && <button
         type="button"
         className={`simulate-btn ${simulating ? 'is-on' : ''}`}

@@ -14,11 +14,13 @@ GeoWarn integra un mapa de riesgo interactivo con globo 3D, procesamiento y limp
 | **Frontend** | `frontend/` | React + Vite + Leaflet + Three.js | `3000` | `GET /health` *(o UI en `/`)* |
 | **Data Processing** | `services/data-processing/` | Python + FastAPI + PySpark | `8001` | `GET http://localhost:8001/health` |
 | **AI (Tether QVAC)** | `services/ai-qvac/` | Tether QVAC + QVAC Psy (`stub` / `local`) | `8002` | `GET http://localhost:8002/health` |
+| **Auth** | `services/auth/` | Express + PostgreSQL + Redis (cookies `HttpOnly`) | `8004` | `GET http://localhost:8004/health` |
 | **Notifications** | `services/notifications/` | Multi-channel (Email / SMS / WhatsApp, `DRY_RUN=true`) | `8003` | `GET http://localhost:8003/health` |
 
 Para el diseño detallado, diagramas y decisiones técnicas, consulta:
 - [docs/architecture.md](docs/architecture.md) — Arquitectura del sistema, modelo de datos y cálculo de riesgo multifactorial.
 - [docs/api-contracts.md](docs/api-contracts.md) — Contratos REST, endpoints, payloads y convenciones entre servicios.
+- [docs/prediccion-y-comunidad.md](docs/prediccion-y-comunidad.md) — Predicción, módulo de comunidad, botón de emergencia y familias.
 
 ---
 
@@ -38,8 +40,11 @@ La inteligencia trabaja antes de la emergencia; durante la emergencia, trabaja l
 1. **Predice:** estima la probabilidad de un nuevo evento en 90 días y ordena las zonas. Comprobado con la historia 2019-2026 (1.302 comparaciones): estimó 17,3 % y ocurrió 17,8 %.
 2. **Prepara:** la pestaña «Comunidad» da a cada zona un punto de encuentro, señales de silbato y una ficha para imprimir.
 3. **Actúa:** un código corto por SMS o radio, como `GW ZI-04 ROJO OK`, actualiza el tablero.
+4. **Alerta:** cualquier persona puede pulsar «Emergencia»; todos ven la zona animada y la ruta ficticia al punto de encuentro. Las familias pueden inscribirse como voluntarias.
 
-Los puntos de encuentro y las casas centinela son **ficticios, solo para la demostración**. La página no envía ni recibe SMS: el equipo o campo escribe el código recibido.
+Detalle y límites: [docs/prediccion-y-comunidad.md](docs/prediccion-y-comunidad.md).
+
+Los puntos de encuentro, los caminos y las casas centinela son **ficticios, solo para la demostración**. La página no envía ni recibe SMS: el equipo o campo escribe el código recibido.
 
 **Bonus:** alertas por zona y a hogares (simuladas), aviso por lluvia, ficha imprimible, costeo, construcciones nuevas, agenda de visitas, vista para familias, reportes ciudadanos y avisos de emergencia.
 
@@ -103,6 +108,17 @@ Una vez iniciados los servicios:
 - **Data Processing API:** `http://localhost:8001/health`
 - **AI QVAC API:** `http://localhost:8002/health`
 - **Notifications API:** `http://localhost:8003/health`
+- **Auth API:** `http://localhost:8004/health`
+
+### Cómo entrar
+
+| Usuario | Cómo entra |
+| :--- | :--- |
+| Público | Sin cuenta |
+| Familia | Entrar → Soy familia: código de la casa y clave. El equipo la crea en «Casas» → «Agregar familia» |
+| Equipo y campo | Entrar → Equipo o campo: `equipo@geowarn.local` o `campo@geowarn.local`, con la contraseña del equipo del proyecto |
+
+Las cuentas de demostración se crean al iniciar (`SEED_DEMO_USERS`) y el registro público está cerrado. Antes de un uso real hay que cambiar sus contraseñas y los secretos `JWT_*`.
 
 ### Sin Docker (Linux o macOS)
 
@@ -131,7 +147,7 @@ cd services/notifications && npm ci && npm run dev
 cd services/ai-qvac && npm ci && npm run dev
 ```
 
-Abre `http://localhost:3000`. La consulta pública no pide clave; el equipo responsable y el funcionario de campo usan las claves que elegiste en `GEOWARN_KEYS`. Una familia entra con el código de su casa y su clave, que el equipo consulta en la ficha de la casa, en el mapa.
+Abre `http://localhost:3000`. Así funciona la vista pública. El equipo y campo entran con correo y contraseña, así que necesitan además el servicio `services/auth` con PostgreSQL y Redis; lo más simple es usar Docker. Las claves de `GEOWARN_KEYS` sirven para llamar a la API directamente.
 
 ### 3. Ejecución Local por Servicio / Local Development
 
@@ -150,15 +166,18 @@ Cada servicio cuenta con su propio `README.md` y `.env.example` en su directorio
 geowarn/
 ├── .env.example                          # Plantilla global de variables de entorno
 ├── .gitignore                            # Exclusiones de Git (Node, Python, Spark, modelos, .env)
-├── docker-compose.yml                    # Orquestación de los 4 servicios + volumen /data/samples
+├── docker-compose.yml                    # Orquestación de todos los servicios + volumen /data/samples
 ├── README.md                             # Guía principal del proyecto
 ├── docs/
 │   ├── architecture.md                   # Arquitectura, diagramas y modelo de riesgo
+│   ├── modelo-y-plan.md                  # Modelo de riesgo y plan
+│   ├── prediccion-y-comunidad.md         # Predicción, comunidad y emergencias
 │   └── api-contracts.md                  # Especificación de contratos REST entre servicios
 ├── frontend/                             # Aplicación web (mapa, globo 3D y plan de prevención)
 ├── services/
 │   ├── data-processing/                  # Microservicio Python + FastAPI + PySpark (puerto 8001)
 │   ├── ai-qvac/                          # Microservicio Tether QVAC + QVAC Psy (puerto 8002)
+│   ├── auth/                             # Inicio de sesión (puerto 8004)
 │   └── notifications/                    # Microservicio Email, SMS y WhatsApp (puerto 8003)
 └── sample_datos_reto_prevencion (1)/     # Dataset sintético (SOLO LECTURA)
 ```

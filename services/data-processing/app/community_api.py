@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import time
+from collections import defaultdict, deque
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
 from app.community import Hazards, parse_code, sentinel_groups, zone_plan
@@ -19,12 +21,23 @@ from app.predictive_model import (
 )
 from app.prevention_plan import normalize_property_id
 from app.records import RecordStore
-from app.records_api import LATITUDES, LONGITUDES, Identidad
+from app.records_api import LATITUDES, LONGITUDES, VENTANA_SEGUNDOS, Identidad
+
+# Detrás de Docker todos comparten dirección: el límite deja margen para la demostración
+EMERGENCIAS_POR_CONEXION = 10
 
 
 class CodeIn(BaseModel):
     codigo: str = Field(max_length=40)
     simulacro: bool = True
+
+
+class EmergencyIn(BaseModel):
+    id_zona: str = Field(default="", max_length=10)
+
+
+class VolunteerIn(BaseModel):
+    activo: bool
 
 
 class NewHouse(BaseModel):
@@ -49,11 +62,17 @@ def build_community_router(
     store: RecordStore,
     require_loaded: Callable[[], Any],
     only: Callable[..., Callable[..., Identidad]],
+    who: Callable[..., Identidad | None],
     samples_dir: Path,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/v1")
     crew, team = only("equipo", "campo"), only("equipo")
     plans: dict[str, dict[str, Any]] = {}
+    recent: dict[str, deque[float]] = defaultdict(deque)
+
+    def house_zones() -> dict[str, str]:
+        houses = require_loaded().property_plan + store.added_houses()
+        return {h["id_inmueble"]: h["id_zona"] for h in houses}
 
     def zone_plans() -> dict[str, dict[str, Any]]:
         if not plans:
@@ -77,6 +96,8 @@ def build_community_router(
             loaded.dataset, loaded.prevention_plan, property_plan=loaded.property_plan
         )
         states = store.zone_states()
+        located = house_zones()
+        volunteers = sorted(store.volunteers())
         out = []
         for zone in report["zonas"]:
             zone_id = zone["id_zona"]
@@ -92,6 +113,10 @@ def build_community_router(
                     "probabilidad_pct": zone["probabilidad_pct"],
                     "personas_expuestas": zone["personas_expuestas"],
                     "grupos": groups,
+                    "voluntarios": sum(located.get(v) == zone_id for v in volunteers),
+                    "casas_voluntarias": [v for v in volunteers if located.get(v) == zone_id]
+                    if identity[0] == "equipo"
+                    else [],
                     "estado": states.get(zone_id),
                 }
             )
@@ -112,6 +137,60 @@ def build_community_router(
     def close_zone(zone_id: str) -> dict[str, bool]:
         store.clear_zone_state(zone_id)
         return {"cerrada": True}
+
+    # ---- Emergencias ----
+    @router.get("/emergencies", tags=["emergencies"])
+    def get_emergencies() -> list[dict[str, Any]]:
+        """Público: zonas con una alerta sin confirmar. Los SMS son simulados."""
+        households = require_loaded().dataset.hogares
+        located = house_zones()
+        return [
+            {
+                "id_zona": e["id_zona"],
+                "nombre_zona": zone_plans()[e["id_zona"]]["nombre_zona"],
+                "creado": e["creado"],
+                "hogares_sms": sum(
+                    bool(h["acepta_notificaciones"])
+                    and located.get(h["id_inmueble"]) == e["id_zona"]
+                    for h in households
+                ),
+            }
+            for e in store.emergencies()
+        ]
+
+    @router.post("/emergencies", tags=["emergencies"], status_code=201)
+    def post_emergency(
+        body: EmergencyIn, request: Request, identity: Identidad | None = Depends(who)
+    ) -> dict[str, str]:
+        zone_id = body.id_zona
+        if identity and identity[0] == "familia":
+            zone_id = house_zones().get(str(identity[1]), "")  # solo puede alertar su zona
+        if zone_id not in zone_plans():
+            raise HTTPException(404, "No encontramos esa zona.")
+        if all(e["id_zona"] != zone_id for e in store.emergencies()):
+            times = recent[request.client.host if request.client else ""]
+            now = time.monotonic()
+            while times and now - times[0] > VENTANA_SEGUNDOS:
+                times.popleft()
+            if len(times) >= EMERGENCIAS_POR_CONEXION:
+                raise HTTPException(429, "Ya enviaste varias alertas. Si hay peligro, llama al 123.")
+            times.append(now)
+            store.add_emergency(zone_id, identity[0] if identity else "anonimo")
+        return {"id_zona": zone_id}
+
+    @router.post(
+        "/emergencies/{zone_id}/close", tags=["emergencies"], dependencies=[Depends(crew)]
+    )
+    def close_emergency(zone_id: str) -> dict[str, bool]:
+        store.close_emergency(zone_id)
+        return {"cerrada": True}
+
+    @router.put("/family/volunteer", tags=["family"])
+    def put_volunteer(
+        body: VolunteerIn, identity: Identidad = Depends(only("familia"))
+    ) -> dict[str, bool]:
+        store.set_volunteer(str(identity[1]), body.activo)
+        return {"voluntario": body.activo}
 
     # ---- Familias ----
     @router.get("/families", tags=["family"], dependencies=[Depends(crew)])

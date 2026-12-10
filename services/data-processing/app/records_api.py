@@ -172,6 +172,7 @@ def build_records_router(
         if found is None:
             raise HTTPException(404, "No encontramos tu casa.")
         found["casa"]["por_evaluar"] = added is not None
+        found["voluntario"] = house in store.volunteers()
         return found
 
     @router.get("/family/key/{property_id}", tags=["family"], dependencies=[Depends(team)])
@@ -232,7 +233,7 @@ def build_records_router(
 
     from app.community_api import build_community_router  # usa modelos de este módulo
 
-    community = build_community_router(store, require_loaded, only, samples_dir)
+    community = build_community_router(store, require_loaded, only, who, samples_dir)
     whole = APIRouter()
     whole.include_router(router)
     whole.include_router(community)

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CalendarClock, MapPin, Search } from 'lucide-react';
-import { fetchCommunityZone, fetchPropertyHistory, fetchZoneHistory } from '../services/api';
+import { fetchCommunityZone, fetchPropertyHistory, fetchZoneHistory, setVolunteer } from '../services/api';
 import type { FamilyHome, HistoryItem, PropertyHistory, ZoneHistory } from '../types/records';
 import { formatDate } from '../utils/dates';
 import { getHazardLabel } from '../utils/hazardStyles';
@@ -19,6 +19,8 @@ interface FamilyHomePanelProps {
 }
 
 export function FamilyHomePanel({ home, onShowHouse, onShowPoint, onCommunity }: FamilyHomePanelProps) {
+  const [volunteer, setVolunteerState] = useState(home.voluntario);
+  const [volunteerError, setVolunteerError] = useState(false);
   const [community, setCommunity] = useState<CommunityZone | null>(null);
   const zoneId = home.casa.id_zona;
   useEffect(() => {
@@ -48,6 +50,22 @@ export function FamilyHomePanel({ home, onShowHouse, onShowPoint, onCommunity }:
           <strong>📻 Si se va el internet</strong>
           <p className="fiction-note">🎭 Punto de encuentro ficticio: solo para la demostración.</p>
           <CommunitySteps zone={community} />
+          <label className="visit-check">
+            <input
+              type="checkbox"
+              checked={volunteer}
+              onChange={async (e) => {
+                const next = e.target.checked;
+                setVolunteerState(next);
+                const saved = await setVolunteer(next);
+                setVolunteerError(!saved);
+                if (!saved) setVolunteerState(!next);
+              }}
+            />{' '}
+            Quiero ser voluntario y ayudar a avisar a mis vecinos
+          </label>
+          <small className="zone-intro">El equipo verá el código de tu casa. Puedes cambiarlo cuando quieras.</small>
+          {volunteerError && <p className="form-message" role="alert">No se pudo guardar. Inténtalo de nuevo.</p>}
           {community.punto && (
             <button type="button" className="btn-sm" onClick={() => onShowPoint(community.punto!.latitud, community.punto!.longitud)}>
               <MapPin size={14} /> Ver el punto de encuentro

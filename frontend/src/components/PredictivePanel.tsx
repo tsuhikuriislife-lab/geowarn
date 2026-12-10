@@ -21,7 +21,7 @@ export function PredictivePanel({ predictive, onSelectZone }: PredictivePanelPro
       </div>
       <p className="predictive-note">
         Probabilidad de un nuevo evento en los próximos {horizonte_dias} días, según la historia de cada zona y la época
-        del año. <strong>No anuncia una fecha.</strong> El orden también cuenta las personas en casas de riesgo alto o crítico.
+        del año. <strong>No anuncia una fecha.</strong> Se ordena por puntaje: probabilidad × personas en casas de riesgo alto o crítico. Por eso una zona con menos porcentaje, pero más gente, puede ir primero.
       </p>
       <div className="kpi-summary-strip">
         <div className="kpi-pill"><span className="kpi-pill-val">{resumen.probabilidad_media_pct}%</span><span className="kpi-pill-lbl">Promedio hoy</span></div>
@@ -36,7 +36,7 @@ export function PredictivePanel({ predictive, onSelectZone }: PredictivePanelPro
               <span className={`zone-badge tone-${z.nivel_zona}`}>{z.probabilidad_pct}%</span>
             </div>
             <div className="predictive-row-meta">
-              <span>{getHazardLabel(z.tipo_amenaza)} · riesgo {RISK_LABELS[z.nivel_zona].toLowerCase()} · {z.personas_expuestas} personas · {z.eventos_historicos} eventos desde 2015</span>
+              <span>{getHazardLabel(z.tipo_amenaza)} · riesgo {RISK_LABELS[z.nivel_zona].toLowerCase()} · {z.personas_expuestas} personas · <strong>puntaje {Math.round(z.prioridad)}</strong> · {z.eventos_historicos} eventos desde 2015</span>
             </div>
           </button>
         ))}

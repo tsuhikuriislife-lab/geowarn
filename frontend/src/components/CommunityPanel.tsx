@@ -107,6 +107,10 @@ export function CommunityPanel({ role, onShowPoint, onZones }: CommunityPanelPro
               </p>
             )}
             <CommunitySteps zone={zone} />
+            <p>
+              <b>Voluntarios inscritos:</b> {zone.voluntarios}
+              {zone.casas_voluntarias.length > 0 && ` (${zone.casas_voluntarias.join(', ')})`}
+            </p>
             <p><b>Vecinos centinela</b> (uno por cada 20 casas de mayor riesgo):</p>
             <ul className="plan-measures">
               {zone.grupos.map((g, i) => (
