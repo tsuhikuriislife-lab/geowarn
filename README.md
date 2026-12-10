@@ -3,7 +3,7 @@
 > **Plataforma de prevención de desastres, auditoría de riesgo socioeconómico y alertas tempranas**  
 > *Disaster prevention, socioeconomic risk auditing, and early-warning platform*
 
-GeoWarn integra análisis geoespacial interactivo (estilo GeoJSON.io), procesamiento y limpieza de datos con PySpark, comunicación de riesgo asistida por IA local (**Tether QVAC / QVAC Psy**) y despacho multicanal de alertas (**Email, SMS y WhatsApp**), utilizando el dataset sintético del reto **"Territorio Previene"** (`sample_datos_reto_prevencion (1)/`).
+GeoWarn integra un mapa de riesgo interactivo con globo 3D, procesamiento y limpieza de datos con PySpark, comunicación de riesgo asistida por IA local (**Tether QVAC / QVAC Psy**) y despacho multicanal de alertas (**Email, SMS y WhatsApp**), utilizando el dataset sintético del reto **"Territorio Previene"** (`sample_datos_reto_prevencion (1)/`).
 
 ---
 
@@ -11,7 +11,7 @@ GeoWarn integra análisis geoespacial interactivo (estilo GeoJSON.io), procesami
 
 | Servicio / Service | Ruta / Path | Tecnología / Stack | Puerto / Port | Health Check |
 | :--- | :--- | :--- | :---: | :--- |
-| **Frontend** | `frontend/` | Node.js + Vite + GeoJSON.io-style Map & Editor | `3000` | `GET /health` *(o UI en `/`)* |
+| **Frontend** | `frontend/` | React + Vite + Leaflet + Three.js | `3000` | `GET /health` *(o UI en `/`)* |
 | **Data Processing** | `services/data-processing/` | Python + FastAPI + PySpark | `8001` | `GET http://localhost:8001/health` |
 | **AI (Tether QVAC)** | `services/ai-qvac/` | Tether QVAC + QVAC Psy (`stub` / `local`) | `8002` | `GET http://localhost:8002/health` |
 | **Notifications** | `services/notifications/` | Multi-channel (Email / SMS / WhatsApp, `DRY_RUN=true`) | `8003` | `GET http://localhost:8003/health` |
@@ -89,7 +89,7 @@ docker compose up --build
 El dataset sintético se monta automáticamente en modo solo lectura en `/data/samples` dentro de los contenedores.
 
 Una vez iniciados los servicios:
-- **Frontend (Mapa + Editor GeoJSON + Panel de Auditoría):** `http://localhost:3000`
+- **Frontend (mapa, globo 3D y plan de prevención):** `http://localhost:3000`
 - **Data Processing API:** `http://localhost:8001/health`
 - **AI QVAC API:** `http://localhost:8002/health`
 - **Notifications API:** `http://localhost:8003/health`
@@ -127,7 +127,7 @@ Abre `http://localhost:3000`. La consulta pública no pide clave; para entrar co
 
 Cada servicio cuenta con su propio `README.md` y `.env.example` en su directorio:
 
-- **Frontend (`frontend/`):** Node.js 18+ (`npm install && npm run dev` en puerto `3000`).
+- **Frontend (`frontend/`):** Node.js 20+ (`npm ci && npm run dev` en puerto `3000`).
 - **Data Processing (`services/data-processing/`):** Python 3.10+, FastAPI, Uvicorn y PySpark (Java 11/17 requerido para Spark; incluye soporte local/fallback para pruebas en Windows).
 - **AI QVAC (`services/ai-qvac/`):** Puerto `8002`, modo `stub` por defecto o `local` con modelo QVAC Psy.
 - **Notifications (`services/notifications/`):** Puerto `8003`, modo `DRY_RUN=true` por defecto.
@@ -145,7 +145,7 @@ geowarn/
 ├── docs/
 │   ├── architecture.md                   # Arquitectura, diagramas y modelo de riesgo
 │   └── api-contracts.md                  # Especificación de contratos REST entre servicios
-├── frontend/                             # Aplicación web (Node.js + mapa/editor estilo GeoJSON.io)
+├── frontend/                             # Aplicación web (mapa, globo 3D y plan de prevención)
 ├── services/
 │   ├── data-processing/                  # Microservicio Python + FastAPI + PySpark (puerto 8001)
 │   ├── ai-qvac/                          # Microservicio Tether QVAC + QVAC Psy (puerto 8002)

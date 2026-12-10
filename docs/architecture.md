@@ -5,7 +5,7 @@
 **GeoWarn** es una plataforma modular basada en microservicios para:
 1. **Auditar la calidad de datos** territoriales y detectar anomalías en registros catastrales y de riesgo.
 2. **Calcular riesgo multifactorial** combinando amenaza física, vulnerabilidad estructural y vulnerabilidad socioeconómica (`nivel_amenaza != riesgo`).
-3. **Visualizar y editar cartografía GeoJSON** en tiempo real con capacidades inspiradas en GeoJSON.io.
+3. **Visualizar el riesgo en un mapa interactivo y un globo 3D**, con el plan de prevención y sus costos.
 4. **Generar resúmenes de auditoría y mensajes de alerta temprana empáticos** mediante **Tether QVAC / QVAC Psy** con inferencia local orientada a la privacidad.
 5. **Despachar alertas multicanal** (Email, SMS, WhatsApp) respetando preferencias de canal y consentimiento (`acepta_notificaciones`).
 
@@ -13,7 +13,7 @@
 
 ```mermaid
 flowchart LR
-    User["Analista / Gestor del Riesgo"] --> FE["frontend (Node.js + Vite :3000)\nMapa + Editor GeoJSON.io + Panel de Auditoría"]
+    User["Analista / Gestor del Riesgo"] --> FE["frontend (Node.js + Vite :3000)\nMapa + Globo 3D + Plan de prevención"]
 
     FE -->|HTTP REST| DATA["services/data-processing (:8001)\nFastAPI + PySpark ETL & Risk Engine"]
     FE -->|HTTP REST| AI["services/ai-qvac (:8002)\nTether QVAC + QVAC Psy"]
@@ -126,7 +126,9 @@ Un principio central de GeoWarn es distinguir entre **amenaza del sitio** (`nive
 
 ### 4.1 `frontend/` (Puerto `3000`)
 - **Mapa Interactivo:** Renderiza `zonas_amenaza.geojson` (inundación, deslizamiento, incendio forestal y cauces) y puntos de riesgo enriquecidos (`GET /api/v1/geojson/risk-points`) con capas activables/desactivables.
-- **Editor GeoJSON en vivo (estilo GeoJSON.io):** Vista dividida con validación de esquema GeoJSON en tiempo real, métricas geoespaciales (área, bbox, conteo de features) e importación/exportación de archivos `.geojson`.
+- **Globo 3D (Three.js):** La Tierra en rotación, con animación de zoom hacia el mapa. Se crea una sola vez y se pinta fuera del hilo principal (Web Worker), para no congelar la página.
+- **Vistas por rol:** Público (datos agregados y consulta por código), Campo (visitas) y Funcionario (casas, filtros y alertas).
+- **Plan de prevención y accesibilidad:** Medidas, costos y orden de atención; panel ampliable a toda la pantalla, modo oscuro y modos para daltonismo.
 - **Panel de Auditoría Socioeconómica y Alertas:** Consume los 3 microservicios vía `VITE_DATA_API_URL`, `VITE_AI_API_URL` y `VITE_NOTIFICATIONS_API_URL`, con fallback local para operar incluso sin backends activos.
 
 ### 4.2 `services/data-processing/` (Puerto `8001`)
