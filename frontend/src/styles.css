@@ -2032,3 +2032,7 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .family-access { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; }
 .family-access b { font-size: 17px; letter-spacing: 0.04em; user-select: all; }
 .map-mark.is-encuentro { font-size: 24px; }
+
+.alert-zone { margin: 12px 0; }
+.alert-zone-btn { border: 0; width: 100%; font: inherit; font-weight: 700; cursor: pointer; }
+.alert-zone-btn:disabled { opacity: 0.5; cursor: not-allowed; }

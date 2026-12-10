@@ -43,6 +43,7 @@ export interface FamilyHome extends PropertyHistory {
   historial: HistoryItem[];
   visitas_zona: HistoryItem[];
   aviso_pendiente: boolean;
+  voluntario: boolean;
   geojson: HazardFeature;
 }
 

@@ -20,7 +20,7 @@ import { HouseListPanel } from './components/HouseListPanel';
 import { PlanPanel } from './components/PlanPanel';
 import { PublicHousePanel } from './components/PublicHousePanel';
 import { AgendaPanel } from './components/AgendaPanel';
-import { EmergencyAlerts, EmergencyDialog } from './components/Emergency';
+import { EmergencyAlerts, EmergencyDialog, ZoneEmergencies } from './components/Emergency';
 import { AddFamily } from './components/AddFamily';
 import { CommunityPanel } from './components/CommunityPanel';
 import { FamilyHistoryPanel, FamilyHomePanel, MovePanel } from './components/FamilyPanel';
@@ -30,6 +30,8 @@ import { VisitBar } from './components/VisitForm';
 import {
   checkSession,
   fetchAddedHouses,
+  fetchCommunityZone,
+  fetchEmergencies,
   fetchFamilyHome,
   fetchHistoricalEvents,
   fetchHouses,
@@ -43,7 +45,7 @@ import {
   logout,
   resolveReport,
 } from './services/api';
-import type { AddedHouse, CommunityZone } from './types/community';
+import type { AddedHouse, CommunityZone, MapRoute, ZoneEmergency } from './types/community';
 import type { FamilyHome, MapMark, Report, Scope } from './types/records';
 import { useVisits } from './utils/useVisits';
 import { EMPTY_FILTER, ROLE_LABELS, type HouseFilter, type PreventionPlan, type PublicProperty, type Role } from './types/plan';
@@ -61,6 +63,8 @@ const DEFAULT_FILTERS: LayerFilters = {
   media: true,
   riskPoints: true,
 };
+
+const EMERGENCY_REFRESH_MS = 8000;
 
 type Tab = 'zonas' | 'plan' | 'casas' | 'datos' | 'registros' | 'historial' | 'mudarme' | 'reportar' | 'comunidad';
 
@@ -98,6 +102,9 @@ export function App() {
   const [dialog, setDialog] = useState<'entrar' | 'ayuda' | 'emergencia' | null>(null);
   const [family, setFamily] = useState<FamilyHome | null>(null);
   const [reports, setReports] = useState<Report[]>([]);
+  const [emergencies, setEmergencies] = useState<ZoneEmergency[]>([]);
+  const [emergencyPlans, setEmergencyPlans] = useState<CommunityZone[]>([]);
+  const [focusZone, setFocusZone] = useState<{ id: string; n: number } | null>(null);
   const [meetingZones, setMeetingZones] = useState<CommunityZone[]>([]);
   const [addedHouses, setAddedHouses] = useState<AddedHouse[]>([]);
   const showMeetingPoint = useCallback((zone: CommunityZone | null) => setMeetingZones(zone ? [zone] : []), []);
@@ -618,6 +625,41 @@ export function App() {
   }, [refresh]);
 
   const pendingReports = reports.filter((r) => r.estado === 'pendiente').length;
+  const loadEmergencies = useCallback(async () => {
+    const next = await fetchEmergencies().catch(() => null); // se reintenta en el siguiente turno
+    if (!next) return;
+    // Si no cambió nada se conserva, para no reiniciar la animación
+    setEmergencies((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+  }, []);
+  useEffect(() => {
+    void loadEmergencies();
+    const timer = window.setInterval(() => void loadEmergencies(), EMERGENCY_REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [loadEmergencies]);
+  const emergencyZones = useMemo(() => emergencies.map((e) => e.id_zona), [emergencies]);
+  useEffect(() => {
+    let current = true;
+    Promise.all(emergencyZones.map(fetchCommunityZone)).then(
+      (loaded) => current && setEmergencyPlans(loaded),
+      () => undefined
+    );
+    return () => {
+      current = false;
+    };
+  }, [emergencyZones]);
+  const guidedZones = useMemo(
+    () => [...meetingZones, ...emergencyPlans.filter((e) => !meetingZones.some((z) => z.id_zona === e.id_zona))],
+    [meetingZones, emergencyPlans]
+  );
+  const routes = useMemo<MapRoute[]>(
+    () => guidedZones.filter((z) => z.ruta.length > 1).map((z) => ({ id: z.id_zona, points: z.ruta, label: 'Ruta ficticia · solo demostración' })),
+    [guidedZones]
+  );
+  const showZone = (id: string) => {
+    showMap();
+    setFocusZone((prev) => ({ id, n: (prev?.n ?? 0) + 1 }));
+  };
+
   const marks = useMemo<MapMark[]>(
     () => [
       ...reports.map(({ id, latitud, longitud, estado, descripcion }) => ({
@@ -628,12 +670,12 @@ export function App() {
         label: `${estado === 'aprobado' ? 'Por evaluar' : 'Reporte por revisar'}: ${descripcion}`,
       })),
       ...addedHouses.map((h) => ({ id: h.id_inmueble, lat: h.latitud, lng: h.longitud, kind: 'aprobado' as const, label: `${h.id_inmueble} · casa por evaluar` })),
-      ...meetingZones.flatMap((z) =>
+      ...guidedZones.flatMap((z) =>
         z.punto ? [{ id: `encuentro-${z.id_zona}`, lat: z.punto.latitud, lng: z.punto.longitud, kind: 'encuentro' as const, label: `Punto de encuentro de ${z.nombre_zona} (ficticio · solo demostración)` }] : []
       ),
       ...(pickedPoint ? [{ ...pickedPoint, id: 'elegido', kind: 'elegido' as const, label: 'Lugar elegido' }] : []),
     ],
-    [reports, pickedPoint, addedHouses, meetingZones]
+    [reports, pickedPoint, addedHouses, guidedZones]
   );
 
   const showPoint = (lat: number, lng: number) => {
@@ -765,7 +807,8 @@ export function App() {
           }}
           focusHouse={focusHouse}
           canEdit={role === 'equipo'}
-          canSimulate={role !== 'familia'}
+          canSimulate={isCrew}
+          onEmergency={isCrew ? undefined : () => setDialog('emergencia')}
           picking={picking}
           onPick={(lat, lng) => {
             setPickedPoint({ lat, lng });
@@ -773,6 +816,9 @@ export function App() {
             setPanelOpen(true);
           }}
           marks={marks}
+          routes={routes}
+          emergencyZones={emergencyZones}
+          focusZone={focusZone}
           focusPoint={focusPoint}
           filters={filters}
           onToggleFilter={handleToggleFilter}
@@ -815,6 +861,13 @@ export function App() {
           {isCrew && (
             <EmergencyAlerts onSelectHouse={(id) => handleSelectTarget('inmueble', id)} />
           )}
+          <ZoneEmergencies
+            emergencies={emergencies}
+            homeZoneId={family?.casa.id_zona ?? null}
+            canClose={isCrew}
+            onShowZone={showZone}
+            onClosed={() => void loadEmergencies()}
+          />
           <div className="tab-content" key={tab}>
             {tab === 'zonas' && <RainAlert zones={zones} onSelectZone={handleSelectZone} />}
             {tab === 'zonas' && (
@@ -935,6 +988,13 @@ export function App() {
       {dialog === 'emergencia' && (
         <EmergencyDialog
           houseId={family?.casa.id_inmueble ?? null}
+          homeZoneId={family?.casa.id_zona ?? null}
+          zones={zones}
+          onRaised={async (id) => {
+            setDialog(null);
+            await loadEmergencies();
+            showZone(id);
+          }}
           pending={family?.aviso_pendiente ?? false}
           onSent={() => void refresh()}
           onClose={() => setDialog(null)}

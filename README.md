@@ -38,6 +38,7 @@ La inteligencia trabaja antes de la emergencia; durante la emergencia, trabaja l
 1. **Predice:** estima la probabilidad de un nuevo evento en 90 días y ordena las zonas. Comprobado con la historia 2019-2026 (1.302 comparaciones): estimó 17,3 % y ocurrió 17,8 %.
 2. **Prepara:** la pestaña «Comunidad» da a cada zona un punto de encuentro, señales de silbato y una ficha para imprimir.
 3. **Actúa:** un código corto por SMS o radio, como `GW ZI-04 ROJO OK`, actualiza el tablero.
+4. **Alerta:** cualquier persona puede pulsar «Emergencia»; todos ven la zona animada y la ruta ficticia al punto de encuentro. Las familias pueden inscribirse como voluntarias.
 
 Los puntos de encuentro y las casas centinela son **ficticios, solo para la demostración**. La página no envía ni recibe SMS: el equipo o campo escribe el código recibido.
 

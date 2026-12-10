@@ -11,6 +11,7 @@ from typing import Any
 
 COLOMBIA = timezone(timedelta(hours=-5))
 FORMATO = "%Y-%m-%d %H:%M"
+MINUTOS_DE_EMERGENCIA = 30
 
 TABLAS = """
 CREATE TABLE IF NOT EXISTS ajustes (clave TEXT PRIMARY KEY, valor TEXT NOT NULL);
@@ -39,6 +40,11 @@ CREATE TABLE IF NOT EXISTS centinelas (
     id_zona TEXT PRIMARY KEY, nivel TEXT NOT NULL, ruta TEXT NOT NULL,
     simulacro INTEGER NOT NULL, rol TEXT NOT NULL, creado TEXT NOT NULL
 );
+-- Alertas que pulsó cualquier persona: una por zona, vencen solas
+CREATE TABLE IF NOT EXISTS emergencias (
+    id_zona TEXT PRIMARY KEY, origen TEXT NOT NULL, creado TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS voluntarios (id_inmueble TEXT PRIMARY KEY, creado TEXT NOT NULL);
 -- Casas que agregó el equipo y no vienen en los datos del reto
 CREATE TABLE IF NOT EXISTS casas (
     id_inmueble TEXT PRIMARY KEY, id_zona TEXT NOT NULL, barrio TEXT NOT NULL,
@@ -202,3 +208,27 @@ class RecordStore:
             (property_id, id_zona, house["barrio"], house["latitud"], house["longitud"], ahora()),
         )
         return property_id
+
+    def emergencies(self) -> list[dict[str, Any]]:
+        since = datetime.now(COLOMBIA) - timedelta(minutes=MINUTOS_DE_EMERGENCIA)
+        return self.query(
+            "SELECT * FROM emergencias WHERE creado >= ? ORDER BY creado DESC, id_zona",
+            (since.strftime(FORMATO),),
+        )
+
+    def add_emergency(self, id_zona: str, origen: str) -> None:
+        self.query(
+            "INSERT OR REPLACE INTO emergencias VALUES (?, ?, ?)", (id_zona, origen, ahora())
+        )
+
+    def close_emergency(self, id_zona: str) -> None:
+        self.query("DELETE FROM emergencias WHERE id_zona = ?", (id_zona,))
+
+    def volunteers(self) -> set[str]:
+        return {r["id_inmueble"] for r in self.query("SELECT id_inmueble FROM voluntarios")}
+
+    def set_volunteer(self, id_inmueble: str, active: bool) -> None:
+        if active:
+            self.query("INSERT OR IGNORE INTO voluntarios VALUES (?, ?)", (id_inmueble, ahora()))
+        else:
+            self.query("DELETE FROM voluntarios WHERE id_inmueble = ?", (id_inmueble,))

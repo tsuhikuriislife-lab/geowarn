@@ -91,6 +91,10 @@ Se guardan en SQLite (`GEOWARN_DB`).
 | `GET /api/v1/community/zones/{id}` | público | Qué hacer en la zona, sin mencionar casas |
 | `POST /api/v1/community/codes` | equipo, campo | `{codigo, simulacro}`; `422` si el código no es válido |
 | `POST /api/v1/community/zones/{id}/close` | equipo, campo | Cierra la alerta de la zona |
+| `GET /api/v1/emergencies` | público | Alertas activas, sin confirmar (vencen a los 30 minutos); SMS simulados |
+| `POST /api/v1/emergencies` | público | `{id_zona}`; una familia solo alerta su zona; `429` si abusa |
+| `POST /api/v1/emergencies/{id}/close` | equipo, campo | Cierra la alerta |
+| `PUT /api/v1/family/volunteer` | familia | `{activo}`: se inscribe o se retira como voluntaria |
 | `GET /api/v1/families` | equipo, campo | Casas agregadas |
 | `POST /api/v1/families` | equipo | `{id_inmueble}` o `{nueva: {barrio, latitud, longitud}}` → `{id_inmueble, clave}` |
 

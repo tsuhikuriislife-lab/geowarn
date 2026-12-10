@@ -6,6 +6,7 @@ import pytest
 
 from app.community import Hazards, parse_code
 from app.config import resolve_samples_dir
+from app.records import RecordStore
 from tests.test_api import FIELD, STAFF, _make_client
 
 
@@ -66,3 +67,66 @@ def test_team_adds_families() -> None:
         assert client.get("/api/v1/community", headers=family).status_code == 403
         assert client.get("/api/v1/families", headers=family).status_code == 403
         assert post(new, STAFF).json()["id_inmueble"] != made["id_inmueble"]
+
+
+def test_routes_avoid_streams_and_hazards() -> None:
+    hazards = Hazards(resolve_samples_dir())
+    for zone in hazards.zones:
+        point = hazards.meeting_point(zone)
+        assert point
+        route = hazards.route(zone, (point["latitud"], point["longitud"]))
+        assert route, zone
+        assert hazards._walkable(route)
+
+
+def test_anyone_can_raise_an_emergency_but_not_close_it() -> None:
+    with _make_client() as client:
+        path = "/api/v1/emergencies"
+        assert client.post(path, json={"id_zona": "ZX-01"}).status_code == 404
+        assert client.post(path, json={"id_zona": "ZI-04"}).status_code == 201
+        client.post(path, json={"id_zona": "ZI-04"})
+        active = client.get(path).json()
+        assert [e["id_zona"] for e in active] == ["ZI-04"]
+        assert active[0]["hogares_sms"] > 0
+        assert "INM-" not in str(active)
+        assert client.post(f"{path}/ZI-04/close").status_code == 401
+        assert client.post(f"{path}/ZI-04/close", headers=FIELD).status_code == 200
+        assert client.get(path).json() == []
+
+
+def test_too_many_emergencies_are_stopped() -> None:
+    with _make_client() as client:
+        zones = list(Hazards(resolve_samples_dir()).zones)
+        codes = [
+            client.post("/api/v1/emergencies", json={"id_zona": z}).status_code for z in zones[:11]
+        ]
+        assert codes == [201] * 10 + [429]
+
+
+def test_emergencies_expire() -> None:
+    store = RecordStore(":memory:")
+    store.add_emergency("ZI-01", "anonimo")
+    assert len(store.emergencies()) == 1
+    store.query("UPDATE emergencias SET creado = '2026-01-01 00:00'")
+    assert store.emergencies() == []
+
+
+def test_family_alerts_only_its_zone_and_volunteers() -> None:
+    with _make_client() as client:
+        access = client.post("/api/v1/families", json={"id_inmueble": "483"}, headers=STAFF).json()
+        family = {"X-GeoWarn-Key": f"{access['id_inmueble']}:{access['clave']}"}
+        sent = client.post("/api/v1/emergencies", json={"id_zona": "ZI-04"}, headers=family)
+        assert sent.json()["id_zona"] == "ZD-01"
+        assert client.put("/api/v1/family/volunteer", json={"activo": True}).status_code == 401
+        client.put("/api/v1/family/volunteer", json={"activo": True}, headers=family)
+        assert client.get("/api/v1/family/home", headers=family).json()["voluntario"] is True
+
+        def zone(who: dict[str, str]) -> dict[str, object]:
+            board = client.get("/api/v1/community", headers=who).json()
+            return next(z for z in board if z["id_zona"] == "ZD-01")
+
+        assert zone(STAFF)["casas_voluntarias"] == ["INM-00483"]
+        assert zone(FIELD)["voluntarios"] == 1
+        assert zone(FIELD)["casas_voluntarias"] == []
+        client.put("/api/v1/family/volunteer", json={"activo": False}, headers=family)
+        assert zone(STAFF)["voluntarios"] == 0

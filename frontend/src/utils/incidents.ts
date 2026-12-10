@@ -126,3 +126,23 @@ export function randomPointInCircle(
     lng: circle.lng + (r * Math.cos(angle)) / (METERS_PER_DEGREE * Math.cos((circle.lat * Math.PI) / 180)),
   };
 }
+
+const MAX_DISTANCE_M = 3000;
+
+/** La zona con un borde más cerca de ese lugar, si hay alguna a menos de 3 km. */
+export function closestZone(zones: HazardZone[], lat: number, lng: number): HazardZone | null {
+  let best: HazardZone | null = null;
+  let shortest = MAX_DISTANCE_M;
+  for (const zone of zones) {
+    const { geometry } = zone.feature;
+    if (geometry?.type !== 'Polygon') continue;
+    for (const [x, y] of geometry.coordinates[0] as Array<[number, number]>) {
+      const meters = Math.hypot((y - lat) * 111320, (x - lng) * 111320 * Math.cos((lat * Math.PI) / 180));
+      if (meters < shortest) {
+        shortest = meters;
+        best = zone;
+      }
+    }
+  }
+  return best;
+}
