@@ -162,3 +162,18 @@ export interface NotificationRecord {
   timestamp: string;
   message_preview: string;
 }
+
+export interface AutoDispatchSummary {
+  broadcast_id: string;
+  mode: 'zone' | 'rainfall_auto';
+  zones: string[];
+  severity: string;
+  smtp_live: boolean;
+  mailpit_ui_url: string;
+  total_households_in_scope: number;
+  processed: number;
+  sent: number;
+  skipped_habeas_data: number;
+  escalated_field_visit: number;
+  failed: number;
+}

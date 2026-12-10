@@ -15,6 +15,7 @@ import {
 import type {
   AiCraftAlertResponse,
   AiRiskBriefResponse,
+  AutoDispatchSummary,
   DataQualityReport,
   HazardFeatureCollection,
   NotificationRecord,
@@ -31,6 +32,7 @@ import {
   requestAiCraftAlert,
   requestAiRiskBrief,
   sendNotification,
+  triggerAutoDispatch,
 } from '../services/api';
 import { getHazardLabel, HAZARD_COLORS } from '../utils/hazardStyles';
 
@@ -67,6 +69,9 @@ export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelPro
   const [craftedAlert, setCraftedAlert] = useState<AiCraftAlertResponse | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
   const [dispatchLog, setDispatchLog] = useState<NotificationRecord[]>([]);
+  const [autoDispatchBusy, setAutoDispatchBusy] = useState(false);
+  const [autoDispatchResult, setAutoDispatchResult] = useState<AutoDispatchSummary | null>(null);
+  const [autoDispatchError, setAutoDispatchError] = useState<string | null>(null);
   const [pointsLoadedSource, setPointsLoadedSource] = useState<string | null>(null);
 
   const uniqueZones = Array.from(
@@ -154,6 +159,29 @@ export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelPro
       metadata: { id_zona: selectedZoneId },
     });
     setDispatchLog((prev) => [res.record, ...prev].slice(0, 6));
+  };
+
+  const handleAutoDispatch = async (mode: 'zone' | 'rainfall') => {
+    setAutoDispatchBusy(true);
+    setAutoDispatchError(null);
+    try {
+      const zone = uniqueZones.find((z) => z.id_zona === selectedZoneId);
+      const summary = await triggerAutoDispatch({
+        ...(mode === 'zone' ? { zone_id: selectedZoneId } : {}),
+        severity: 'alta',
+        hazard_type: zone?.tipo_amenaza,
+        message: craftedAlert?.message,
+        limit: 25,
+      });
+      setAutoDispatchResult(summary);
+    } catch {
+      setAutoDispatchResult(null);
+      setAutoDispatchError(
+        'No se pudo ejecutar el despacho automático a hogares mock. Verifica que Notifications y Mailpit estén activos.'
+      );
+    } finally {
+      setAutoDispatchBusy(false);
+    }
   };
 
   const totalProps = riskSummary?.total_properties ?? 0;
@@ -533,6 +561,55 @@ export function AuditRiskPanel({ geoJson, onMergeRiskPoints }: AuditRiskPanelPro
             <span>Despachar Alerta</span>
           </button>
         </div>
+
+        <div className="button-row">
+          <button
+            type="button"
+            className="btn-sm"
+            onClick={() => handleAutoDispatch('zone')}
+            disabled={autoDispatchBusy}
+          >
+            <Bell size={13} />
+            <span>
+              {autoDispatchBusy ? 'Enviando lote…' : `Enviar a hogares ${selectedZoneId} (Mailpit)`}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="btn-sm"
+            onClick={() => handleAutoDispatch('rainfall')}
+            disabled={autoDispatchBusy}
+          >
+            <CloudRain size={13} />
+            <span>Auto por lluvia</span>
+          </button>
+        </div>
+
+        {autoDispatchError && (
+          <div className="inline-notice" style={{ color: '#fca5a5', borderColor: 'rgba(239,68,68,0.35)', background: 'rgba(239,68,68,0.12)' }}>
+            {autoDispatchError}
+          </div>
+        )}
+
+        {autoDispatchResult && (
+          <div className="inline-notice">
+            <div>
+              <strong>Lote Mailpit ({autoDispatchResult.zones.join(', ') || 'sin zonas en alerta'}):</strong>{' '}
+              {autoDispatchResult.sent} enviados · {autoDispatchResult.skipped_habeas_data} omitidos (Habeas Data) ·{' '}
+              {autoDispatchResult.escalated_field_visit} visita presencial (de {autoDispatchResult.processed} procesados / {autoDispatchResult.total_households_in_scope} en alcance).
+            </div>
+            <div style={{ marginTop: 4 }}>
+              <a
+                href={autoDispatchResult.mailpit_ui_url}
+                target="_blank"
+                rel="noreferrer"
+                style={{ color: '#38bdf8', textDecoration: 'underline' }}
+              >
+                Abrir bandeja Mailpit ({autoDispatchResult.mailpit_ui_url})
+              </a>
+            </div>
+          </div>
+        )}
 
         {aiBrief && (
           <div className="ai-result">

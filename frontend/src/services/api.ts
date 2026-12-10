@@ -1,6 +1,7 @@
 import type {
   AiCraftAlertResponse,
   AiRiskBriefResponse,
+  AutoDispatchSummary,
   DataQualityReport,
   HazardFeatureCollection,
   NotificationRecord,
@@ -572,4 +573,22 @@ export async function sendNotification(payload: {
       },
     };
   }
+}
+
+export async function triggerAutoDispatch(payload: {
+  zone_id?: string;
+  severity?: 'baja' | 'media' | 'alta' | 'critica';
+  message?: string;
+  subject?: string;
+  hazard_type?: string;
+  limit?: number;
+}): Promise<AutoDispatchSummary> {
+  return fetchJson<AutoDispatchSummary>(
+    `${API_CONFIG.notificationsUrl}/api/v1/notifications/auto-dispatch`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    10000
+  );
 }
