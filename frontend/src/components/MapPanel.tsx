@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { ChevronRight, Crosshair, Layers, Siren, MapPin, MapPinPlus, RotateCcw, Trash2, X } from 'lucide-react';
+import { ChevronRight, Crosshair, Globe, Layers, Siren, MapPin, MapPinPlus, RotateCcw, Trash2, X } from 'lucide-react';
 import type {
   HazardFeature,
   HazardFeatureCollection,
@@ -30,6 +30,19 @@ import {
   type ZoneRisk,
 } from '../utils/riskLevels';
 
+// El globo pesa: se descarga al abrirlo. Si la descarga falla, se avisa sin tumbar la app
+const GlobeView = lazy(() =>
+  import('./GlobeView').catch(() => ({
+    default: ({ onClose }: { onClose: () => void }) => (
+      <section className="globe-view">
+        <p className="globe-error" role="alert">
+          No se pudo abrir el globo. <button type="button" className="btn-sm" onClick={onClose}>Volver al mapa</button>
+        </p>
+      </section>
+    ),
+  }))
+);
+
 interface MapPanelProps {
   geoJson: HazardFeatureCollection | null;
   zones: HazardZone[];
@@ -39,6 +52,8 @@ interface MapPanelProps {
   dark: boolean;
   onDarkChange: (dark: boolean) => void;
   panelOpen: boolean;
+  globe: boolean;
+  onGlobe: (open: boolean) => void;
   onTogglePanel: () => void;
   /** Lleva el mapa a las casas filtradas, o a todas las zonas. */
   fitRequest: { n: number; all: boolean } | null;
@@ -186,6 +201,8 @@ export function MapPanel({
   dark,
   onDarkChange,
   panelOpen,
+  globe,
+  onGlobe,
   onTogglePanel,
   fitRequest,
   houseScale,
@@ -514,6 +531,11 @@ export function MapPanel({
     }
   };
 
+  const changeBasemap = (next: BasemapKey) => {
+    setBasemap(next);
+    onDarkChange(next === 'esriDark');
+  };
+
   const selectedFeature =
     selectedIndex !== null && geoJson ? geoJson.features[selectedIndex] ?? null : null;
   const isManualPointSelected = Boolean(selectedFeature?.properties?.es_manual);
@@ -533,7 +555,7 @@ export function MapPanel({
   };
 
   return (
-    <div className="map-pane">
+    <div className={`map-pane ${globe ? 'globe-open' : ''}`}>
       <div
         ref={containerRef}
         className={`leaflet-canvas ${addPointMode ? 'cursor-crosshair' : ''}`}
@@ -554,11 +576,7 @@ export function MapPanel({
           title="Cambiar el tipo de mapa"
           className="map-select"
           value={basemap}
-          onChange={(e) => {
-            const next = e.target.value as BasemapKey;
-            setBasemap(next);
-            onDarkChange(next === 'esriDark');
-          }}
+          onChange={(e) => changeBasemap(e.target.value as BasemapKey)}
         >
           {Object.entries(BASEMAPS).map(([key, cfg]) => (
             <option key={key} value={key}>
@@ -577,6 +595,10 @@ export function MapPanel({
             <span>{addPointMode ? 'Pulsa el mapa…' : 'Añadir punto'}</span>
           </button>
         )}
+        <button type="button" className="btn-icon" onClick={() => onGlobe(true)} title="Ver la Tierra en 3D">
+          <Globe size={15} />
+          <span>Globo 3D</span>
+        </button>
         <button type="button" className="btn-icon" onClick={() => handleFitBounds()} title="Ver todas las zonas">
           <Crosshair size={15} />
           <span>Ver todo</span>
@@ -594,6 +616,17 @@ export function MapPanel({
           <span>Capas</span>
         </button>
       </div>
+
+      {globe && (
+        <Suspense fallback={<section className="globe-view"><p className="globe-error" role="status">Cargando el globo…</p></section>}>
+          <GlobeView
+            vision={vision}
+            dark={dark}
+            onToggleDark={() => changeBasemap(dark ? 'esriLight' : 'esriDark')}
+            onClose={() => onGlobe(false)}
+          />
+        </Suspense>
+      )}
 
       <button
         type="button"

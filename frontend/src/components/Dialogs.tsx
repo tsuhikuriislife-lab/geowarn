@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Crosshair, Layers, Map as MapIcon, MapPinPlus, RotateCcw, X } from 'lucide-react';
+import { Crosshair, Globe, Layers, Map as MapIcon, MapPinPlus, RotateCcw, X } from 'lucide-react';
 import type { Role } from '../types/plan';
 import { getHouseImage } from '../utils/houseIcon';
 import { RISK_LABELS, RISK_LEVELS, type RiskLevel } from '../utils/riskLevels';
@@ -56,7 +56,7 @@ type Step = [emoji: string, title: string, text: string, guide?: 'botones' | 'ca
 const COLORS_STEP: Step = ['🎨', 'Qué significan los colores', 'Rojo es crítico, naranja alto, amarillo medio y verde bajo. Si te cuesta distinguirlos, mira la guía para daltonismo al final de este tutorial.'];
 const BUTTONS_STEP: Step = ['🧭', 'Los botones del mapa', 'Están arriba, en la esquina derecha del mapa.', 'botones'];
 const LAYERS_STEP: Step = ['🗂️', 'Elige qué ver con «Capas»', 'Quita la marca de lo que no necesites. Nada se borra: al marcarlo de nuevo, vuelve.', 'capas'];
-const PANEL_STEP: Step = ['↔️', 'Muestra u oculta el panel', 'La flecha en el borde derecho del mapa pliega el panel, para ver el mapa más grande. Púlsala otra vez y vuelve.'];
+const PANEL_STEP: Step = ['↔️', 'Cambia el tamaño del panel', 'La flecha en el borde derecho del mapa oculta o muestra el panel. «Ampliar», junto a las pestañas, lo abre en toda la pantalla para leer con comodidad.'];
 const VISION_STEP: Step = ['👁️', 'Guía para daltonismo', 'Pulsa el ojo de arriba y elige letras o figuras. Acércate al mapa para verlas bien.', 'daltonismo'];
 
 const STEPS: Record<Role, Step[]> = {
@@ -90,6 +90,7 @@ function ButtonsGuide({ role }: { role: Role }) {
     <ul className="guide-list">
       <li><MapIcon size={18} /><span><b>Tipo de mapa:</b> claro, oscuro, calles, satélite o relieve. Con el oscuro, toda la app se oscurece.</span></li>
       {role === 'funcionario' && <li><MapPinPlus size={18} /><span><b>Añadir punto:</b> púlsalo y luego pulsa el mapa para marcar un lugar.</span></li>}
+      <li><Globe size={18} /><span><b>Globo 3D:</b> muestra la Tierra girando. Pulsa la marca o «Volver al mapa» para regresar.</span></li>
       <li><Crosshair size={18} /><span><b>Ver todo:</b> aleja el mapa hasta que se ven todas las zonas.</span></li>
       <li><RotateCcw size={18} /><span><b>Recargar:</b> vuelve a cargar las zonas{role === 'funcionario' ? ' y borra los puntos que añadiste' : ''}.</span></li>
       <li><Layers size={18} /><span><b>Capas:</b> elige qué se ve en el mapa{role === 'publico' ? '' : ' y el tamaño de las casas'}. Lo explicamos en el siguiente paso.</span></li>
