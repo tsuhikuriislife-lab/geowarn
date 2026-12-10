@@ -673,7 +673,7 @@ export function AuditRiskPanel({
         {aiBrief && (
           <div className="ai-result">
             <div className="ai-result-meta">
-              Modelo: <strong>{aiBrief.model}</strong> ({aiBrief.source})
+              {aiBrief.isTemplate ? 'Texto de plantilla (modo de prueba)' : <>Modelo: <strong>{aiBrief.model}</strong></>}
             </div>
             <p>{aiBrief.summary}</p>
             {aiBrief.recommendations.length > 0 && (

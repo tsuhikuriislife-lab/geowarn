@@ -78,6 +78,8 @@ export interface PublicProperty {
   tipo_amenaza: string;
   nivel_riesgo: RiskLevel;
   que_hacer: string[];
+  /** Casa agregada por el equipo: el nivel es el de su zona. */
+  por_evaluar?: boolean;
 }
 
 export interface HouseFilter {

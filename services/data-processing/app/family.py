@@ -185,6 +185,21 @@ def family_home(
     }
 
 
+def added_property(
+    dataset: CleanedDataset, plan: dict[str, Any], house: dict[str, Any]
+) -> dict[str, Any]:
+    """Casa agregada por el equipo: sin datos para un puntaje, toma el nivel de su zona."""
+    zone = next(z for z in plan["zonas"] if z["id_zona"] == house["id_zona"])
+    return {
+        **house,
+        "tipo_amenaza": zone["tipo_amenaza"],
+        "nivel_riesgo": zone["nivel_zona"],
+        "eventos_previos": 0,
+        "fecha_ultimo_evento": None,
+        "fecha_ultima_visita": None,
+    }
+
+
 def _count(total: int, one: str, many: str) -> str:
     return f"{total} {one if total == 1 else many}"
 

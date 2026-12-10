@@ -1,14 +1,36 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CalendarClock, MapPin, Search } from 'lucide-react';
-import { fetchPropertyHistory, fetchZoneHistory } from '../services/api';
+import { fetchCommunityZone, fetchPropertyHistory, fetchZoneHistory } from '../services/api';
 import type { FamilyHome, HistoryItem, PropertyHistory, ZoneHistory } from '../types/records';
 import { formatDate } from '../utils/dates';
 import { getHazardLabel } from '../utils/hazardStyles';
 import { normalizePropertyId } from '../utils/houses';
 import { RISK_LABELS } from '../utils/riskLevels';
+import type { CommunityZone } from '../types/community';
+import { CommunitySteps } from './CommunityCard';
 import { HouseCard } from './PublicHousePanel';
 
-export function FamilyHomePanel({ home, onShowHouse }: { home: FamilyHome; onShowHouse: () => void }) {
+interface FamilyHomePanelProps {
+  home: FamilyHome;
+  onShowHouse: () => void;
+  onShowPoint: (lat: number, lng: number) => void;
+  /** Para dibujar el punto de encuentro en el mapa. */
+  onCommunity: (zone: CommunityZone | null) => void;
+}
+
+export function FamilyHomePanel({ home, onShowHouse, onShowPoint, onCommunity }: FamilyHomePanelProps) {
+  const [community, setCommunity] = useState<CommunityZone | null>(null);
+  const zoneId = home.casa.id_zona;
+  useEffect(() => {
+    fetchCommunityZone(zoneId).then(
+      (zone) => {
+        setCommunity(zone);
+        onCommunity(zone);
+      },
+      () => undefined
+    );
+  }, [zoneId, onCommunity]);
+
   return (
     <section className="panel-section">
       <h2>Mi casa</h2>
@@ -20,7 +42,19 @@ export function FamilyHomePanel({ home, onShowHouse }: { home: FamilyHome; onSho
           <small>{home.proxima_visita ? 'Próxima visita del funcionario de campo' : 'Aquí verás la fecha cuando agenden una'}</small>
         </div>
       </div>
-      <HouseCard result={home.casa} />
+      <HouseCard result={home.casa} community={community} />
+      {community && (
+        <div className="audit-card">
+          <strong>📻 Si se va el internet</strong>
+          <p className="fiction-note">🎭 Punto de encuentro ficticio: solo para la demostración.</p>
+          <CommunitySteps zone={community} />
+          {community.punto && (
+            <button type="button" className="btn-sm" onClick={() => onShowPoint(community.punto!.latitud, community.punto!.longitud)}>
+              <MapPin size={14} /> Ver el punto de encuentro
+            </button>
+          )}
+        </div>
+      )}
       <button type="button" className="btn-sm zone-more" onClick={onShowHouse}><MapPin size={14} /> Ver mi casa en el mapa</button>
     </section>
   );

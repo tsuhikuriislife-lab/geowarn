@@ -244,9 +244,9 @@ export class NotificationService {
   }
 
   /** Posición de cada inmueble en la priorización del plan (1 = atender primero). */
-  private async fetchRiskOrder(accessKey: string): Promise<Map<string, number>> {
+  private async fetchRiskOrder(credentials: Record<string, string>): Promise<Map<string, number>> {
     const response = await fetch(`${this.config.dataApiUrl}/api/v1/prevention-plan/properties`, {
-      headers: { "X-GeoWarn-Key": accessKey },
+      headers: credentials,
       signal: AbortSignal.timeout(5000),
     });
     if (!response.ok) {
@@ -258,7 +258,7 @@ export class NotificationService {
     return new Map(body.features.map((f) => [f.properties.id_inmueble, f.properties.posicion]));
   }
 
-  async autoDispatch(input: AutoDispatchInput, accessKey = ""): Promise<AutoDispatchSummary> {
+  async autoDispatch(input: AutoDispatchInput, credentials: Record<string, string> = {}): Promise<AutoDispatchSummary> {
     const broadcastId = `auto-${crypto.randomUUID()}`;
     const mode: "zone" | "rainfall_auto" = input.zone_id ? "zone" : "rainfall_auto";
     let zones: string[] = [];
@@ -302,7 +302,7 @@ export class NotificationService {
     }
 
     const allHouseholds = await loadSampleHouseholdsForZones(this.config.samplesDir, zones);
-    const riskOrder = await this.fetchRiskOrder(accessKey);
+    const riskOrder = await this.fetchRiskOrder(credentials);
     const position = (h: { id_inmueble: string }) => riskOrder.get(h.id_inmueble) ?? Infinity;
     allHouseholds.sort((a, b) => {
       const pa = position(a);

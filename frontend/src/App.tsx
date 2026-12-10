@@ -21,12 +21,15 @@ import { PlanPanel } from './components/PlanPanel';
 import { PublicHousePanel } from './components/PublicHousePanel';
 import { AgendaPanel } from './components/AgendaPanel';
 import { EmergencyAlerts, EmergencyDialog } from './components/Emergency';
+import { AddFamily } from './components/AddFamily';
+import { CommunityPanel } from './components/CommunityPanel';
 import { FamilyHistoryPanel, FamilyHomePanel, MovePanel } from './components/FamilyPanel';
 import { RecordsPanel } from './components/RecordsPanel';
 import { ReportForm } from './components/ReportForm';
 import { VisitBar } from './components/VisitForm';
 import {
   checkSession,
+  fetchAddedHouses,
   fetchFamilyHome,
   fetchHistoricalEvents,
   fetchHouses,
@@ -38,9 +41,9 @@ import {
   login,
   loginFamily,
   logout,
-  registerUser,
   resolveReport,
 } from './services/api';
+import type { AddedHouse, CommunityZone } from './types/community';
 import type { FamilyHome, MapMark, Report, Scope } from './types/records';
 import { useVisits } from './utils/useVisits';
 import { EMPTY_FILTER, ROLE_LABELS, type HouseFilter, type PreventionPlan, type PublicProperty, type Role } from './types/plan';
@@ -59,7 +62,7 @@ const DEFAULT_FILTERS: LayerFilters = {
   riskPoints: true,
 };
 
-type Tab = 'zonas' | 'plan' | 'casas' | 'datos' | 'registros' | 'historial' | 'mudarme' | 'reportar';
+type Tab = 'zonas' | 'plan' | 'casas' | 'datos' | 'registros' | 'historial' | 'mudarme' | 'reportar' | 'comunidad';
 
 const REFRESH_MS = 30_000;
 
@@ -95,6 +98,9 @@ export function App() {
   const [dialog, setDialog] = useState<'entrar' | 'ayuda' | 'emergencia' | null>(null);
   const [family, setFamily] = useState<FamilyHome | null>(null);
   const [reports, setReports] = useState<Report[]>([]);
+  const [meetingZones, setMeetingZones] = useState<CommunityZone[]>([]);
+  const [addedHouses, setAddedHouses] = useState<AddedHouse[]>([]);
+  const showMeetingPoint = useCallback((zone: CommunityZone | null) => setMeetingZones(zone ? [zone] : []), []);
   const [picking, setPicking] = useState(false);
   const [pickedPoint, setPickedPoint] = useState<{ lat: number; lng: number } | null>(null);
   const [focusPoint, setFocusPoint] = useState<{ lat: number; lng: number; n: number } | null>(null);
@@ -289,8 +295,8 @@ export function App() {
         orden_predictivo: z.orden_predictivo,
         id_zona: z.id_zona,
         probabilidad_pct: z.probabilidad_pct,
-        dias_estimados_siguiente: z.dias_estimados_siguiente,
-        reubicacion_temporal_prioritaria: z.reubicacion_temporal_prioritaria,
+        personas_expuestas: z.personas_expuestas,
+        eventos_historicos: z.eventos_historicos,
       })),
     };
   }, [
@@ -457,6 +463,9 @@ export function App() {
           setSearchText('');
           setPublicResult(null);
           setStatusBanner(`Casa ${home.casa.id_inmueble}`);
+          showMap();
+          setSelectedIndex(null);
+          setFocusHouse((prev) => ({ id: home.casa.id_inmueble, n: (prev?.n ?? 0) + 1 }));
           return null;
         }
         const loaded = await fetchHouses();
@@ -502,26 +511,14 @@ export function App() {
     [activateAuthenticatedRole]
   );
 
-  const handleRegister = useCallback(
-    async (payload: {
-      email: string;
-      password: string;
-      full_name: string;
-      role: 'equipo' | 'campo';
-    }): Promise<string | null> => {
-      const result = await registerUser(payload);
-      if ('error' in result) return result.error;
-      return activateAuthenticatedRole(result.role, result.user.full_name);
-    },
-    [activateAuthenticatedRole]
-  );
-
   const handleLogout = async () => {
     await logout();
     showMap();
     setHouses(null);
     setFamily(null);
     setReports([]);
+    setMeetingZones([]);
+    setAddedHouses([]);
     setPicking(false);
     setPickedPoint(null);
     setSearchText('');
@@ -607,7 +604,10 @@ export function App() {
 
   // Reportes para el personal y novedades para la familia
   const refresh = useCallback(async () => {
-    if (role === 'equipo' || role === 'campo') await fetchReports().then(setReports, () => undefined);
+    if (role === 'equipo' || role === 'campo') await Promise.all([
+      fetchReports().then(setReports, () => undefined),
+      fetchAddedHouses().then(setAddedHouses, () => undefined),
+    ]);
     if (role === 'equipo') await fetchPredictiveCatastrophes().then(setPredictiveReport, () => undefined);
     if (role === 'familia') await fetchFamilyHome().then(setFamily, () => undefined);
   }, [role]);
@@ -627,9 +627,13 @@ export function App() {
         kind: estado,
         label: `${estado === 'aprobado' ? 'Por evaluar' : 'Reporte por revisar'}: ${descripcion}`,
       })),
-      ...(pickedPoint ? [{ ...pickedPoint, id: 'elegido', kind: 'elegido' as const, label: 'Lugar de tu reporte' }] : []),
+      ...addedHouses.map((h) => ({ id: h.id_inmueble, lat: h.latitud, lng: h.longitud, kind: 'aprobado' as const, label: `${h.id_inmueble} · casa por evaluar` })),
+      ...meetingZones.flatMap((z) =>
+        z.punto ? [{ id: `encuentro-${z.id_zona}`, lat: z.punto.latitud, lng: z.punto.longitud, kind: 'encuentro' as const, label: `Punto de encuentro de ${z.nombre_zona} (ficticio · solo demostración)` }] : []
+      ),
+      ...(pickedPoint ? [{ ...pickedPoint, id: 'elegido', kind: 'elegido' as const, label: 'Lugar elegido' }] : []),
     ],
-    [reports, pickedPoint]
+    [reports, pickedPoint, addedHouses, meetingZones]
   );
 
   const showPoint = (lat: number, lng: number) => {
@@ -650,7 +654,10 @@ export function App() {
     // Las dos columnas de Registros necesitan espacio
     if (next === 'registros') setPanelFull(true);
     else if (tab === 'registros') setPanelFull(false);
-    if (next !== 'reportar') setPicking(false);
+    if (next !== tab) {
+      setPicking(false);
+      setPickedPoint(null);
+    }
     setTab(next);
   };
 
@@ -658,9 +665,9 @@ export function App() {
 
   const tabs: Array<[Tab, string]> =
     role === 'campo'
-      ? [['casas', 'Visitas'], ['zonas', 'Zonas'], ['registros', 'Registros']]
+      ? [['casas', 'Visitas'], ['zonas', 'Zonas'], ['comunidad', 'Comunidad'], ['registros', 'Registros']]
       : role === 'equipo'
-        ? [['zonas', 'Zonas'], ['plan', 'Plan'], ['casas', 'Casas'], ['datos', 'Datos'], ['registros', pendingReports ? `Registros (${pendingReports})` : 'Registros']]
+        ? [['zonas', 'Zonas'], ['plan', 'Plan'], ['casas', 'Casas'], ['comunidad', 'Comunidad'], ['datos', 'Datos'], ['registros', pendingReports ? `Registros (${pendingReports})` : 'Registros']]
         : role === 'familia'
           ? [['casas', 'Mi casa'], ['historial', 'Historial'], ['mudarme', 'Mudarme'], ['reportar', 'Reportar']]
           : [['zonas', 'Zonas'], ['plan', 'Plan'], ['casas', 'Mi casa'], ['reportar', 'Reportar']];
@@ -840,9 +847,10 @@ export function App() {
             {tab === 'casas' && family && (
               <>
                 <RainAlert zones={zones} onSelectZone={handleSelectZone} onlyZone={family.casa.id_zona} />
-                <FamilyHomePanel home={family} onShowHouse={() => handleSelectHouse(family.casa.id_inmueble)} />
+                <FamilyHomePanel home={family} onShowHouse={() => handleSelectHouse(family.casa.id_inmueble)} onShowPoint={showPoint} onCommunity={showMeetingPoint} />
               </>
             )}
+            {tab === 'comunidad' && isCrew && <CommunityPanel role={role} onShowPoint={showPoint} onZones={setMeetingZones} />}
             {tab === 'historial' && family && <FamilyHistoryPanel home={family} />}
             {tab === 'mudarme' && <MovePanel zones={zones} onShowZone={handleSelectZoneId} />}
             {tab === 'reportar' && (
@@ -879,6 +887,20 @@ export function App() {
                 onSelect={(target) => handleSelectTarget(target.tipo, target.objetivo)}
               />
             )}
+            {tab === 'casas' && role === 'equipo' && (
+              <AddFamily
+                point={pickedPoint}
+                picking={picking}
+                onPick={() => {
+                  showMap();
+                  setPicking((on) => !on);
+                }}
+                onAdded={() => {
+                  setPickedPoint(null);
+                  void refresh();
+                }}
+              />
+            )}
             {tab === 'casas' && isCrew && houses && (
               <HouseListPanel
                 houses={houses}
@@ -897,10 +919,6 @@ export function App() {
                 predictive={predictiveReport}
                 onSelectZone={handleSelectZoneId}
                 onRequireLogin={() => setDialog('entrar')}
-                onRefreshPredictive={async () => {
-                  const fresh = await fetchPredictiveCatastrophes();
-                  setPredictiveReport(fresh);
-                }}
               />
             )}
           </div>
@@ -911,7 +929,6 @@ export function App() {
         <LoginDialog
           onLogin={handleLogin}
           onFamilyLogin={handleFamilyLogin}
-          onRegister={handleRegister}
           onClose={() => setDialog(null)}
         />
       )}

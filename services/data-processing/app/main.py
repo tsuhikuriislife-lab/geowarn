@@ -131,8 +131,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 return role, None  # type: ignore[return-value]
         if ":" in key:
             house = check_family_key(store.family_secret(), key)
-            plan = _require_loaded().property_plan or []
-            if house and any(p["id_inmueble"] == house for p in plan):
+            known = (_require_loaded().property_plan or []) + store.added_houses()
+            if house and any(p["id_inmueble"] == house for p in known):
                 return "familia", house
         return None
 
@@ -349,7 +349,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="No encontramos ese inmueble.")
         return found
 
-    app.include_router(build_records_router(store, _require_loaded, _identify))
+    app.include_router(build_records_router(store, _require_loaded, _identify, cfg.samples_dir))
 
     @app.get(
         "/api/v1/historical-events",
@@ -383,14 +383,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         dependencies=[Depends(_require_staff)],
     )
     def get_predictive_catastrophes() -> dict[str, Any]:
-        """Modelo predictivo por zona (promedio/desviación de días + reportes locales) para gestión."""
+        """Probabilidad de un nuevo evento por zona en los próximos 90 días."""
         loaded = _require_loaded()
         assert loaded.dataset is not None and loaded.prevention_plan is not None
         return build_predictive_catastrophe_report(
             dataset=loaded.dataset,
             prevention_plan=loaded.prevention_plan,
-            samples_dir=cfg.samples_dir,
-            reports=store.reports(),
             property_plan=loaded.property_plan,
         )
     return app

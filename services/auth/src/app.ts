@@ -58,6 +58,10 @@ export function createApp(config: AuthConfig, authService: AuthService): express
   });
 
   app.post('/api/v1/auth/register', async (req: Request, res: Response, next: NextFunction) => {
+    if (!config.allowRegistration) {
+      res.status(403).json({ error: 'REGISTRATION_CLOSED', message: 'El registro de cuentas está cerrado.' });
+      return;
+    }
     try {
       const input = RegisterRequestSchema.parse(req.body);
       const issued = await authService.register(input);
