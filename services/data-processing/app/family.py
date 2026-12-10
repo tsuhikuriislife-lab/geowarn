@@ -89,12 +89,49 @@ def past_date(value: str | None) -> str | None:
     return value if value and value <= hoy() else None
 
 
+def _day(value: str) -> str:
+    """`2026-12-18 09:30` → `18/12/2026, 09:30`."""
+    day, _, time = value.partition(" ")
+    year, month, number = day.split("-")
+    return f"{number}/{month}/{year}" + (f", {time}" if time else "")
+
+
+def _visit_history(
+    visits: list[dict[str, Any]], changes: list[dict[str, Any]], scope: str, target: str
+) -> list[dict[str, Any]]:
+    """Visitas hechas y cada cambio de agenda, sin las notas internas."""
+
+    def mine(row: dict[str, Any]) -> bool:
+        return row["tipo"] == scope and row["objetivo"] == target
+
+    where = " a la zona" if scope == "zona" else ""
+    out = [
+        {"fecha": v["fecha"], "titulo": f"Visita{where} hecha", "detalle": v["resultado"]}
+        for v in visits
+        if mine(v) and v["estado"] == "hecha"
+    ]
+    for c in reversed(changes):  # lo más nuevo primero, aun en el mismo minuto
+        if not mine(c) or c["cambio"] == "hecha":
+            continue
+        title, detail = {
+            "agendada": ("agendada", f"Para el {_day(c['fecha'])}"),
+            "cancelada": ("cancelada", f"Era para el {_day(c['fecha'])}"),
+            "movida": (
+                "cambiada de fecha",
+                f"Del {_day(c['fecha_anterior'] or c['fecha'])} al {_day(c['fecha'])}",
+            ),
+        }[c["cambio"]]
+        out.append({"fecha": c["cuando"], "titulo": f"Visita{where} {title}", "detalle": detail})
+    return out
+
+
 def family_home(
     dataset: CleanedDataset,
     plan: dict[str, Any],
     property_plan: list[dict[str, Any]],
     property_id: str,
     visits: list[dict[str, Any]],
+    changes: list[dict[str, Any]],
     alerts: list[dict[str, Any]],
 ) -> dict[str, Any] | None:
     """Lo que ve una familia: su casa, su historia y la de su zona."""
@@ -106,11 +143,7 @@ def family_home(
     upcoming = sorted(
         v["fecha"] for v in own if v["estado"] == "agendada" and v["fecha"][:10] >= hoy()
     )
-    history = [
-        {"fecha": v["fecha"], "titulo": "Visita del funcionario de campo", "detalle": v["resultado"]}
-        for v in own
-        if v["estado"] == "hecha"
-    ]
+    history = _visit_history(visits, changes, "inmueble", property_id)
     if last_visit := past_date(prop["fecha_ultima_visita"]):
         history.append({"fecha": last_visit, "titulo": "Visita técnica", "detalle": ""})
     if last_event := past_date(prop["fecha_ultimo_evento"]):
@@ -120,15 +153,20 @@ def family_home(
             {"fecha": last_event, "titulo": "Último evento en la casa", "detalle": detail}
         )
     for alert in alerts:
-        detail = "Atendido" if alert["estado"] == "atendido" else "Sin atender todavía"
+        attended = alert["estado"] == "atendido"
+        detail = "" if attended else "Sin atender todavía"
         history.append(
-            {"fecha": alert["creado"], "titulo": "Aviso de emergencia", "detalle": detail}
+            {"fecha": alert["creado"], "titulo": "Aviso de emergencia enviado", "detalle": detail}
         )
-    zone_visits = [
-        {"fecha": v["fecha"], "titulo": "Visita a la zona", "detalle": v["resultado"]}
-        for v in visits
-        if v["tipo"] == "zona" and v["objetivo"] == prop["id_zona"] and v["estado"] == "hecha"
-    ]
+        if attended:
+            history.append(
+                {
+                    "fecha": alert["atendido"],
+                    "titulo": "Aviso de emergencia atendido",
+                    "detalle": f"Enviado el {_day(alert['creado'])}",
+                }
+            )
+    zone_visits = _visit_history(visits, changes, "zona", prop["id_zona"])
     return {
         **summary,
         "proxima_visita": upcoming[0] if upcoming else None,

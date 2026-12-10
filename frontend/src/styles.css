@@ -1639,3 +1639,4 @@ button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px
 .record-column .record-list { max-height: 60vh; overflow-y: auto; }
 .modal .order-switch { margin: 12px 0; }
 .record-column .record-list { padding-right: 8px; }
+.visit-check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 12px; }

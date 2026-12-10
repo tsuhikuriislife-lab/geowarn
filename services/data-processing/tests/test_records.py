@@ -143,3 +143,34 @@ def test_records_survive_a_restart(tmp_path) -> None:
     with TestClient(create_app(settings)) as client:
         assert len(client.get("/api/v1/visits", headers=STAFF).json()) == 1
         assert client.get("/api/v1/family/home", headers=family).status_code == 200
+
+
+def test_family_sees_every_change_of_its_visits() -> None:
+    with _make_client() as client:
+        family = _family(client)
+
+        def titles() -> list[str]:
+            home = client.get("/api/v1/family/home", headers=family)
+            assert "secreto" not in home.text
+            return [h["titulo"] for h in home.json()["historial"] if h["titulo"].startswith("Visita ")
+                    and h["titulo"] != "Visita técnica"]
+
+        _visit(client, nota="secreto")
+        _visit(client, nota="secreto")  # reenviarla no repite el cambio
+        assert titles() == ["Visita agendada"]
+        _visit(client, fecha="2029-02-02 10:00", nota="secreto")
+        history = client.get("/api/v1/family/home", headers=family).json()["historial"]
+        moved = next(h for h in history if h["titulo"] == "Visita cambiada de fecha")
+        assert moved["detalle"] == "Del 01/01/2029, 09:00 al 02/02/2029, 10:00"
+        _visit(client, fecha="2029-02-02 10:00", estado="cancelada")
+        assert set(titles()) == {"Visita agendada", "Visita cambiada de fecha", "Visita cancelada"}
+        other = client.get("/api/v1/family/home", headers=_family(client, OTHER)).text
+        assert "cancelada" not in other
+
+
+def test_past_visits_keep_their_date() -> None:
+    with _make_client() as client:
+        assert _visit(client, estado="hecha", fecha="2026-11-20 15:00", resultado="Visitada") == 200
+        assert _visit(client, estado="hecha", fecha="0026-11-20 15:00") == 422
+        home = client.get("/api/v1/family/home", headers=_family(client)).json()
+        assert {"fecha": "2026-11-20 15:00", "titulo": "Visita hecha", "detalle": "Visitada"} in home["historial"]

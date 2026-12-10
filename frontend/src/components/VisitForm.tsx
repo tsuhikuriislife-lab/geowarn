@@ -47,10 +47,12 @@ interface VisitFormProps {
 
 function VisitForm({ target, mode, visit, onSave, onClose }: VisitFormProps) {
   const now = localNow();
-  const [fecha, setFecha] = useState(visit && visit.fecha > now ? visit.fecha : '');
-  const [resultado, setResultado] = useState<VisitResult>('Visitada');
-  const [nota, setNota] = useState(visit?.nota ?? '');
   const done = mode === 'hecha';
+  const [fecha, setFecha] = useState(done ? now : visit && visit.fecha > now ? visit.fecha : '');
+  // Registrar una visita anterior no debe borrar la que está por venir
+  const [isScheduled, setIsScheduled] = useState(visit !== undefined && visit.fecha.slice(0, 10) <= now.slice(0, 10));
+  const [resultado, setResultado] = useState<VisitResult>('Visitada');
+  const [nota, setNota] = useState(done ? '' : visit?.nota ?? '');
 
   return (
     <form
@@ -59,33 +61,38 @@ function VisitForm({ target, mode, visit, onSave, onClose }: VisitFormProps) {
         e.preventDefault();
         onSave({
           ...target,
-          id: visit?.id ?? newVisitId(),
+          id: visit && (!done || isScheduled) ? visit.id : newVisitId(),
           estado: mode,
-          fecha: done ? localNow() : fecha,
+          fecha,
           resultado: done ? resultado : '',
           nota: nota.trim(),
         });
         onClose();
       }}
     >
-      {done ? (
+      {done && (
         <label className="form-field">
           <span>¿Cómo fue?</span>
           <select value={resultado} onChange={(e) => setResultado(e.target.value as VisitResult)}>
             {VISIT_RESULTS.map((r) => <option key={r}>{r}</option>)}
           </select>
         </label>
-      ) : (
-        <label className="form-field">
-          <span>Fecha y hora</span>
-          <input
-            type="datetime-local"
-            required
-            min={now.replace(' ', 'T')}
-            max="2030-12-31T23:59"
-            value={fecha.replace(' ', 'T')}
-            onChange={(e) => setFecha(e.target.value.slice(0, 16).replace('T', ' '))}
-          />
+      )}
+      <label className="form-field">
+        <span>{done ? '¿Cuándo fue?' : 'Fecha y hora'}</span>
+        <input
+          type="datetime-local"
+          required
+          min={done ? '2015-01-01T00:00' : now.replace(' ', 'T')}
+          max={done ? now.replace(' ', 'T') : '2030-12-31T23:59'}
+          value={fecha.replace(' ', 'T')}
+          onChange={(e) => setFecha(e.target.value.slice(0, 16).replace('T', ' '))}
+        />
+      </label>
+      {done && visit && (
+        <label className="visit-check">
+          <input type="checkbox" checked={isScheduled} onChange={(e) => setIsScheduled(e.target.checked)} />
+          Es la visita agendada para el {formatDate(visit.fecha)}
         </label>
       )}
       <label className="form-field">

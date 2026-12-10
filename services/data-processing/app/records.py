@@ -19,6 +19,13 @@ CREATE TABLE IF NOT EXISTS visitas (
     fecha TEXT NOT NULL, resultado TEXT NOT NULL, nota TEXT NOT NULL, rol TEXT NOT NULL,
     creado TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS cambios (
+    visita TEXT NOT NULL, tipo TEXT NOT NULL, objetivo TEXT NOT NULL, cambio TEXT NOT NULL,
+    fecha TEXT NOT NULL, fecha_anterior TEXT NOT NULL, cuando TEXT NOT NULL
+);
+-- Visitas agendadas antes de que existiera este historial
+INSERT INTO cambios SELECT id, tipo, objetivo, 'agendada', fecha, '', creado FROM visitas
+    WHERE estado = 'agendada' AND id NOT IN (SELECT visita FROM cambios);
 CREATE TABLE IF NOT EXISTS reportes (
     id TEXT PRIMARY KEY, tipo TEXT NOT NULL, latitud REAL NOT NULL, longitud REAL NOT NULL,
     descripcion TEXT NOT NULL, origen TEXT NOT NULL, estado TEXT NOT NULL, creado TEXT NOT NULL
@@ -78,6 +85,13 @@ class RecordStore:
 
     def save_visit(self, visit: dict[str, Any], rol: str) -> dict[str, Any]:
         """Crea o actualiza. Repetir el envío no duplica: el id lo pone quien registra."""
+        found = self.query("SELECT * FROM visitas WHERE id = ?", (visit["id"],))
+        before = found[0] if found else None
+        change = None
+        if before is None or before["estado"] != visit["estado"]:
+            change = visit["estado"]
+        elif visit["estado"] == "agendada" and before["fecha"] != visit["fecha"]:
+            change = "movida"
         self.query(
             """INSERT INTO visitas VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(id) DO UPDATE SET estado = excluded.estado, fecha = excluded.fecha,
@@ -87,7 +101,19 @@ class RecordStore:
                 visit["resultado"], visit["nota"], rol, ahora(),
             ),
         )
-        return self.query("SELECT * FROM visitas WHERE id = ?", (visit["id"],))[0]
+        saved = self.query("SELECT * FROM visitas WHERE id = ?", (visit["id"],))[0]
+        if change:
+            self.query(
+                "INSERT INTO cambios VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    saved["id"], saved["tipo"], saved["objetivo"], change, saved["fecha"],
+                    before["fecha"] if before else "", ahora(),
+                ),
+            )
+        return saved
+
+    def visit_changes(self) -> list[dict[str, Any]]:
+        return self.query("SELECT * FROM cambios ORDER BY cuando, rowid")
 
     def reports(self) -> list[dict[str, Any]]:
         return self.query("SELECT * FROM reportes ORDER BY creado DESC")

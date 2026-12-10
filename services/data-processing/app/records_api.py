@@ -109,6 +109,8 @@ def build_records_router(
         )
         if visit.objetivo not in known:
             raise HTTPException(422, "Esa casa o zona no existe.")
+        if visit.fecha < "2015":
+            raise HTTPException(422, "La fecha es demasiado antigua.")
         if visit.estado == "hecha" and visit.fecha[:10] > ahora()[:10]:
             raise HTTPException(422, "Una visita hecha no puede tener fecha futura.")
         return store.save_visit({"id": visit_id, **visit.model_dump()}, identity[0])
@@ -155,7 +157,7 @@ def build_records_router(
         house = str(identity[1])
         found = family_home(
             loaded.dataset, loaded.prevention_plan, loaded.property_plan, house,
-            store.visits(), store.alerts(house),
+            store.visits(), store.visit_changes(), store.alerts(house),
         )
         if found is None:
             raise HTTPException(404, "No encontramos tu casa.")
